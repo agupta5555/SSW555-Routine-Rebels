@@ -23,6 +23,16 @@ creation (US-27).
 
 Regression tests: `uv run pytest tests/test_us28_log_in.py`.
 
+## Profile privacy (US-34)
+
+Signed-in users can choose a **Private** or **Public** profile under
+`/settings/privacy`. Profiles always identify the account owner, but habit and
+completion totals are shown to other visitors only when the owner chooses
+Public. Owners can always review their own progress. New habits created while
+signed in are associated with that account for the profile summary.
+
+Regression tests: `uv run pytest tests/test_us34_control_profile_privacy.py`.
+
 ## Record a habit completion (US-08)
 
 On the Habit Tracker, choose **Mark complete** for a habit due today. The

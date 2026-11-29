@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}{{ profile_user.username }} • Routine Rebels{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto">
+    <div class="rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6 shadow-sm">
+        <p class="text-sm font-semibold uppercase tracking-wide text-[var(--color-primary)]">Routine Rebels profile</p>
+        <h2 class="mt-1 text-3xl font-bold text-[var(--color-foreground)]">{{ profile_user.username }}</h2>
+        <p class="mt-2 text-sm text-[var(--color-muted-foreground)]">Member since {{ profile_user.created_at.strftime('%B %Y') }}</p>
+
+        {% if can_view_progress %}
+        <section aria-labelledby="progress-heading" class="mt-8">
+            <h3 id="progress-heading" class="font-display text-xl font-semibold text-[var(--color-foreground)]">Progress</h3>
+            <div class="mt-4 grid gap-4 sm:grid-cols-3">
+                <div class="rounded-xl bg-[var(--color-muted)] p-4">
+                    <p class="text-2xl font-bold text-[var(--color-foreground)]">{{ progress.habits }}</p>
+                    <p class="text-sm text-[var(--color-muted-foreground)]">Habits</p>
+                </div>
+                <div class="rounded-xl bg-[var(--color-muted)] p-4">
+                    <p class="text-2xl font-bold text-[var(--color-foreground)]">{{ progress.completions }}</p>
+                    <p class="text-sm text-[var(--color-muted-foreground)]">Total completions</p>
+                </div>
+                <div class="rounded-xl bg-[var(--color-muted)] p-4">
+                    <p class="text-2xl font-bold text-[var(--color-foreground)]">{{ progress.completed_today }}</p>
+                    <p class="text-sm text-[var(--color-muted-foreground)]">Completed today</p>
+                </div>
+            </div>
+        </section>
+        {% else %}
+        <div class="mt-8 rounded-xl border border-[var(--color-border)] bg-[var(--color-muted)] p-5">
+            <h3 class="font-display text-lg font-semibold text-[var(--color-foreground)]">Progress is private</h3>
+            <p class="mt-1 text-sm text-[var(--color-muted-foreground)]">This user has chosen not to share habit progress.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

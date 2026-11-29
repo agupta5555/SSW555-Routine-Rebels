@@ -6,6 +6,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from extensions import db
 
+PROFILE_VISIBILITIES = ('private', 'public')
+
 
 def _parse_completion_dates(history):
     """Read JSON history and legacy comma-separated dates without rewriting it."""
@@ -29,13 +31,22 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(30, collation='NOCASE'), nullable=False, unique=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    profile_visibility = db.Column(db.String(10), nullable=False, default='private',
+                                   server_default='private')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    habits = db.relationship('Habit', back_populates='user')
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+    def can_share_progress_with(self, viewer):
+        """US-34: owners and users with a public profile may see progress."""
+        return self.profile_visibility == 'public' or (
+            viewer is not None and viewer.id == self.id
+        )
 
 
 #: Canonical order used whenever scheduled days are saved or displayed.
@@ -49,6 +60,8 @@ DEFAULT_FREQUENCY = 'daily'
 
 class Habit(db.Model):
     id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    user = db.relationship('User', back_populates='habits')
     name = db.Column(db.String(100), nullable=False)
     description = db.Column(db.Text)
     category_id = db.Column(db.Integer, db.ForeignKey("category.id"), nullable=True)
