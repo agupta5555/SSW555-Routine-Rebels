@@ -17,6 +17,7 @@ db.init_app(app)
 from models import (  # noqa: E402
     DEFAULT_FREQUENCY,
     HABIT_FREQUENCIES,
+    THEMES,
     WEEKDAYS,
     Category,
     Habit,
@@ -87,6 +88,46 @@ def login():
     session['user_id'] = user.id
     flash(f'Logged in as {user.username}.')
     return redirect(url_for('habit_tracker'))
+
+
+def session_user():
+    """Return the signed-in user, discarding a stale account reference."""
+    user_id = session.get('user_id')
+    user = db.session.get(User, user_id) if user_id is not None else None
+    if user_id is not None and user is None:
+        session.pop('user_id', None)
+    return user
+
+
+@app.context_processor
+def inject_active_theme():
+    """Apply the account preference to every rendered page without client-side flashing."""
+    user = session_user()
+    return {'active_theme': user.resolved_theme if user else 'light'}
+
+
+@app.route('/settings/theme', methods=['GET', 'POST'])
+def theme_settings():
+    """US-40: save a signed-in user's light or dark application theme."""
+    user = session_user()
+    if user is None:
+        return redirect(url_for('login'))
+
+    if request.method == 'POST':
+        theme = request.form.get('theme', '').strip().lower()
+        if theme not in THEMES:
+            return render_template(
+                'settings/theme.html', page_id='theme-settings', user=user,
+                themes=THEMES, errors=['Choose either the light or dark theme.'],
+            ), 400
+        user.theme = theme
+        db.session.commit()
+        flash(f'{theme.title()} theme saved.')
+        return redirect(url_for('theme_settings'))
+
+    return render_template(
+        'settings/theme.html', page_id='theme-settings', user=user, themes=THEMES,
+    )
 
 
 @app.route('/habit-tracker', methods=['GET', 'POST'])
@@ -434,7 +475,12 @@ def init_db():
         db.create_all()
         # create_all does not add columns to existing SQLite tables.
         habit_columns = {column['name'] for column in inspect(db.engine).get_columns('habit')}
+        user_columns = {column['name'] for column in inspect(db.engine).get_columns('user')}
         with db.engine.begin() as connection:
+            if 'theme' not in user_columns:
+                connection.execute(text(
+                    "ALTER TABLE user ADD COLUMN theme VARCHAR(10) NOT NULL DEFAULT 'light'"
+                ))
             if 'category_id' not in habit_columns:
                 connection.execute(text(
                     'ALTER TABLE habit ADD COLUMN category_id INTEGER REFERENCES category(id)'
