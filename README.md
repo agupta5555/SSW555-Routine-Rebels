@@ -143,3 +143,27 @@ It returns JSON by default; the profile form redirects back to the profile.
 Unrelated friendships and habit shares are preserved.
 
 Regression tests: `uv run pytest tests/test_remove_friend.py`.
+
+## Friends leaderboard
+
+While logged in, choose **Leaderboard** in the desktop or mobile navigation, or
+open `/leaderboard`. You and accepted friends whose profile visibility is
+`friends` or `public` are included; private friends and non-friends are excluded.
+
+Choose **Completion rate** (default) or **Completed check-ins**, and the last
+**7 days** (default) or **30 days**, including today. The leaderboard aggregates
+scheduled check-ins across each user's owned habits using the same calculation
+as the weekly summary. Each habit counts only from its creation date; duplicate,
+future, out-of-window, and unscheduled completions do not count. The saved current
+schedule applies to the entire window. Weekly and monthly habits follow that
+same scheduled-day calculation. Joined habit shares are not included.
+
+Completion rate is total completed scheduled check-ins divided by total scheduled
+check-ins. No scheduled check-ins yields a ranking score of zero and an explicit
+empty-data label. Exact scores determine ranks, while percentages display one
+decimal place. Equal scores share competition ranks (1, 1, 3), with alphabetical
+username order within ties. Privacy changes and friend removal take effect on
+the next page load. Query parameters are `metric=completion_rate|completed` and
+`days=7|30`; unsupported values return 400.
+
+Regression tests: `uv run pytest tests/test_leaderboard.py`.

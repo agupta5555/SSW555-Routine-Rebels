@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Friends leaderboard • Routine Rebels{% endblock %}
+{% block content %}
+<section class="max-w-4xl mx-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-5 sm:p-7" aria-labelledby="leaderboard-heading">
+    <h1 id="leaderboard-heading" class="text-2xl font-bold">Friends leaderboard</h1>
+    <p class="mt-2 text-sm text-[var(--color-muted-foreground)]">{{ start.strftime('%B %d, %Y') }}–{{ end.strftime('%B %d, %Y') }} (including today)</p>
+    <form method="get" class="my-6 flex flex-wrap items-end gap-4">
+        <div>
+            <label for="metric" class="block text-sm font-semibold mb-1">Rank by</label>
+            <select name="metric" id="metric" class="border border-[var(--color-border)] rounded-lg p-2 bg-[var(--color-background)]">
+                <option value="completion_rate" {% if metric == 'completion_rate' %}selected{% endif %}>Completion rate</option>
+                <option value="completed" {% if metric == 'completed' %}selected{% endif %}>Completed check-ins</option>
+            </select>
+        </div>
+        <div>
+            <label for="days" class="block text-sm font-semibold mb-1">Time period</label>
+            <select name="days" id="days" class="border border-[var(--color-border)] rounded-lg p-2 bg-[var(--color-background)]">
+                <option value="7" {% if days == 7 %}selected{% endif %}>Last 7 days</option>
+                <option value="30" {% if days == 30 %}selected{% endif %}>Last 30 days</option>
+            </select>
+        </div>
+        <button type="submit" class="rounded-lg px-4 py-2 bg-[var(--color-primary)] text-[var(--color-on-primary)] font-semibold">Update rankings</button>
+    </form>
+    <p class="text-sm text-[var(--color-muted-foreground)] mb-4">Completion rate is completed scheduled check-ins divided by all scheduled check-ins across owned habits, since each habit was created. Unscheduled days and duplicate check-ins do not count. Rankings use exact scores; rates are displayed to one decimal place. Equal scores share a rank. Friends appear only when their profile settings share progress with you.</p>
+    {% if rows|length == 1 %}
+    <p class="mb-4 rounded-lg bg-[var(--color-muted)] p-4" role="status">No friends are sharing profile progress with you yet. <a href="{{ url_for('search_for_users') }}" class="underline">Find people</a> to build your circle.</p>
+    {% endif %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left" data-testid="leaderboard">
+            <caption class="sr-only">Friends ranked by {{ 'completion rate' if metric == 'completion_rate' else 'completed check-ins' }} over the last {{ days }} days</caption>
+            <thead><tr class="border-b border-[var(--color-border)]">
+                <th scope="col" class="p-3">Rank</th><th scope="col" class="p-3">User</th>
+                <th scope="col" class="p-3">Completion rate</th><th scope="col" class="p-3">Check-ins</th>
+            </tr></thead>
+            <tbody>
+                {% for row in rows %}
+                <tr class="border-b border-[var(--color-border)]" data-testid="leaderboard-row">
+                    <td class="p-3">{{ row.rank }}</td>
+                    <th scope="row" class="p-3"><a class="hover:underline" href="{{ url_for('view_profile', username=row.username) }}">{{ row.username }}</a>{% if row.is_you %} (you){% endif %}</th>
+                    <td class="p-3">{% if row.scheduled %}{{ row.completion_rate }}%{% else %}No scheduled check-ins{% endif %}</td>
+                    <td class="p-3">{{ row.completed }} / {{ row.scheduled }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

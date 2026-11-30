@@ -25,6 +25,7 @@ from models import (  # noqa: E402
     Habit,
     HabitShare,
     User,
+    friends_leaderboard,
     friends_of,
     search_users,
     shared_habit_progress,
@@ -648,6 +649,22 @@ def accept_friend_request(request_id):
 def decline_friend_request(request_id):
     """US-32: decline a pending friend request; the users stay unconnected."""
     return respond_to_friend_request(request_id, accept=False)
+
+
+@app.route('/leaderboard')
+def view_leaderboard():
+    """Compare the logged-in user's consistency with friends sharing progress."""
+    user = require_logged_in_user()
+    metric = request.args.get('metric', 'completion_rate')
+    days = request.args.get('days', '7')
+    if metric not in ('completion_rate', 'completed') or days not in ('7', '30'):
+        abort(400, description='Choose completion_rate or completed and a 7 or 30 day window.')
+    days = int(days)
+    today = date.today()
+    rows = friends_leaderboard(user, today, days, metric)
+    return render_template('friends/leaderboard.html', page_id='leaderboard', rows=rows,
+                           metric=metric, days=days, start=today - timedelta(days=days - 1),
+                           end=today)
 
 
 @app.route('/friends')

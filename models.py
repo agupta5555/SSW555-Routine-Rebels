@@ -1,5 +1,6 @@
 import json
 from datetime import date, datetime, timedelta
+from fractions import Fraction
 
 from sqlalchemy import select, update
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -125,6 +126,38 @@ def friends_of(user):
                    for request in accepted), key=lambda friend: friend.username.lower())
 
 USER_SEARCH_LIMIT = 20
+
+
+def friends_leaderboard(viewer, today, days=7, metric='completion_rate'):
+    """Rank visible friends and the viewer by scheduled check-ins in an inclusive window.
+
+    Exact rates determine ranking; rounding is for display only. Equal scores
+    share a competition rank, with usernames providing stable display order.
+    """
+    start = today - timedelta(days=days - 1)
+    people = {person.id: person for person in [viewer, *friends_of(viewer)]
+              if person.can_share_progress_with(viewer)}
+    rows = []
+    for person in people.values():
+        totals = {'scheduled': 0, 'completed': 0}
+        for habit in Habit.query.filter_by(user_id=person.id).all():
+            progress = habit.progress_between(start, today)
+            for key in totals:
+                totals[key] += progress[key]
+        rate = Fraction(totals['completed'], totals['scheduled']) if totals['scheduled'] else Fraction(0)
+        rows.append({'username': person.username, 'is_you': person.id == viewer.id,
+                     **totals, 'completion_rate': round(100 * rate, 1),
+                     '_score': rate if metric == 'completion_rate' else totals['completed']})
+    rows.sort(key=lambda row: (-row['_score'], row['username'].lower()))
+    previous = None
+    rank = 0
+    for position, row in enumerate(rows, 1):
+        score = row.pop('_score')
+        if score != previous:
+            rank = position
+        row['rank'] = rank
+        previous = score
+    return rows
 
 
 def search_users(query, searcher):
