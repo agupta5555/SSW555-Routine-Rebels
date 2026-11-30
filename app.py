@@ -90,6 +90,14 @@ def login():
     return redirect(url_for('habit_tracker'))
 
 
+@app.route('/logout', methods=['POST'])
+def logout():
+    """US-29: end the current browser session and return to the login screen."""
+    session.clear()
+    flash('You have been logged out.')
+    return redirect(url_for('login'))
+
+
 def session_user():
     """Return the signed-in user, discarding a stale account reference."""
     user_id = session.get('user_id')

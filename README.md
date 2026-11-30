@@ -23,6 +23,14 @@ creation (US-27).
 
 Regression tests: `uv run pytest tests/test_us28_log_in.py`.
 
+## Log out (US-29)
+
+When signed in, choose **Log out** in the desktop or mobile navigation. The
+app clears the browser session and returns to the login screen. Logout uses a
+POST request so links, crawlers, and page prefetching cannot end a session.
+
+Regression tests: `uv run pytest tests/test_us29_log_out.py`.
+
 ## Light and dark themes (US-40)
 
 Signed-in users can choose **Light** or **Dark** under `/settings/theme`. The
