@@ -23,8 +23,10 @@ from models import (  # noqa: E402
     Category,
     FriendRequest,
     Habit,
+    HabitShare,
     User,
     friends_of,
+    shared_habit_progress,
 )
 
 
@@ -579,6 +581,68 @@ def list_friends():
     user = require_logged_in_user()
     friends = friends_of(user)
     return jsonify(count=len(friends), friends=[friend.username for friend in friends])
+
+SHARED_PROGRESS_MAX_DAYS = 90
+
+
+def shared_habit_for(user, habit_id):
+    """US-37: the shared habit ``user`` takes part in, and their share (None for the owner).
+
+    404 if the habit doesn't exist or isn't shared; 403 if ``user`` isn't part of it.
+    """
+    habit = db.session.get(Habit, habit_id)
+    if habit is None or not habit.shares:
+        abort(404)
+    if habit.user_id == user.id:
+        return habit, None
+    share = next((share for share in habit.shares if share.user_id == user.id), None)
+    if share is None:
+        abort(403, description='Only the people sharing this habit can see its progress.')
+    return habit, share
+
+
+def progress_days_arg():
+    value = request.args.get('days', '7').strip()
+    if not value.isdigit() or not 1 <= int(value) <= SHARED_PROGRESS_MAX_DAYS:
+        abort(400, description=f'days must be a whole number from 1 to {SHARED_PROGRESS_MAX_DAYS}.')
+    return int(value)
+
+
+@app.route('/shared-habits')
+def list_shared_habits():
+    """US-37: every shared habit the logged-in user owns or was shared, with this week's progress."""
+    user = require_logged_in_user()
+    owned = Habit.query.filter(Habit.user_id == user.id, Habit.shares.any()).all()
+    joined = [share.habit for share in HabitShare.query.filter_by(user_id=user.id).all()]
+    habits = sorted({habit.id: habit for habit in owned + joined}.values(),
+                    key=lambda habit: habit.name.lower())
+    today = date.today()
+    return jsonify(count=len(habits),
+                   habits=[shared_habit_progress(habit, today) for habit in habits])
+
+
+@app.route('/shared-habits/<int:habit_id>/progress')
+def view_shared_habit_progress(habit_id):
+    """US-37: progress on a shared habit for everyone sharing it.
+
+    Optional ``days`` (1-90, default 7) sets how far back to look.
+    """
+    user = require_logged_in_user()
+    habit, _ = shared_habit_for(user, habit_id)
+    return jsonify(shared_habit_progress(habit, date.today(), progress_days_arg()))
+
+
+@app.route('/shared-habits/<int:habit_id>/complete', methods=['POST'])
+def complete_shared_habit(habit_id):
+    """US-37: record today's completion for whoever is logged in, owner or friend,
+    and return the updated shared progress."""
+    user = require_logged_in_user()
+    habit, share = shared_habit_for(user, habit_id)
+    today = date.today()
+    if not habit.is_scheduled_on(today):
+        abort(400, description='This habit is not scheduled for today.')
+    (share or habit).mark_complete(today)
+    return jsonify(shared_habit_progress(habit, today))
 
 def init_db():
     with app.app_context():
