@@ -56,6 +56,58 @@ class User(db.Model):
         return self.theme if self.theme in THEMES else 'light'
 
 
+#: US-32: the states a friend request can be in. Only pending requests can be answered.
+FRIEND_REQUEST_PENDING = 'pending'
+FRIEND_REQUEST_ACCEPTED = 'accepted'
+FRIEND_REQUEST_DECLINED = 'declined'
+
+
+class FriendRequest(db.Model):
+    """US-32: a request from one user to connect with another."""
+    __table_args__ = (db.UniqueConstraint('sender_id', 'receiver_id'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    sender_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    receiver_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    sender = db.relationship('User', foreign_keys=[sender_id])
+    receiver = db.relationship('User', foreign_keys=[receiver_id])
+    status = db.Column(db.String(10), nullable=False, default=FRIEND_REQUEST_PENDING,
+                       server_default=FRIEND_REQUEST_PENDING)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    responded_at = db.Column(db.DateTime, nullable=True)
+
+    @property
+    def is_pending(self):
+        return self.status == FRIEND_REQUEST_PENDING
+
+    def respond(self, accept):
+        """Accept or decline this request. Returns False if it was already answered."""
+        if not self.is_pending:
+            return False
+        self.status = FRIEND_REQUEST_ACCEPTED if accept else FRIEND_REQUEST_DECLINED
+        self.responded_at = datetime.utcnow()
+        return True
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "from": self.sender.username,
+            "to": self.receiver.username,
+            "status": self.status,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "responded_at": self.responded_at.isoformat() if self.responded_at else None,
+        }
+
+
+def friends_of(user):
+    """US-32: users connected to ``user`` through an accepted friend request."""
+    accepted = FriendRequest.query.filter(
+        FriendRequest.status == FRIEND_REQUEST_ACCEPTED,
+        (FriendRequest.sender_id == user.id) | (FriendRequest.receiver_id == user.id),
+    ).all()
+    return sorted((request.receiver if request.sender_id == user.id else request.sender
+                   for request in accepted), key=lambda friend: friend.username.lower())
+
 #: Canonical order used whenever scheduled days are saved or displayed.
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 

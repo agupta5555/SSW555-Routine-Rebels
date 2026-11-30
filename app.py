@@ -21,8 +21,10 @@ from models import (  # noqa: E402
     THEMES,
     WEEKDAYS,
     Category,
+    FriendRequest,
     Habit,
     User,
+    friends_of,
 )
 
 
@@ -525,6 +527,58 @@ def update_habit_grace_day(habit_id):
     db.session.commit()
     return redirect(url_for('habit_tracker'))
 
+
+def require_logged_in_user():
+    """The user stored in the session by /login, or a 401 if nobody is logged in."""
+    user_id = session.get('user_id')
+    user = db.session.get(User, user_id) if user_id is not None else None
+    if user is None:
+        abort(401, description='Log in to manage friend requests.')
+    return user
+
+
+@app.route('/friends/requests')
+def list_friend_requests():
+    """US-32: the logged-in user's pending incoming friend requests, newest first."""
+    user = require_logged_in_user()
+    pending = (FriendRequest.query
+               .filter_by(receiver_id=user.id, status='pending')
+               .order_by(FriendRequest.created_at.desc(), FriendRequest.id.desc())
+               .all())
+    return jsonify(count=len(pending), requests=[request.to_dict() for request in pending])
+
+
+def respond_to_friend_request(request_id, accept):
+    user = require_logged_in_user()
+    friend_request = db.session.get(FriendRequest, request_id)
+    if friend_request is None:
+        abort(404)
+    if friend_request.receiver_id != user.id:
+        abort(403, description='Only the person who received this request can answer it.')
+    if not friend_request.respond(accept):
+        abort(409, description=f'This request was already {friend_request.status}.')
+    db.session.commit()
+    return jsonify(friend_request.to_dict())
+
+
+@app.route('/friends/requests/<int:request_id>/accept', methods=['POST'])
+def accept_friend_request(request_id):
+    """US-32: accept a pending friend request so the two users are connected."""
+    return respond_to_friend_request(request_id, accept=True)
+
+
+@app.route('/friends/requests/<int:request_id>/decline', methods=['POST'])
+def decline_friend_request(request_id):
+    """US-32: decline a pending friend request; the users stay unconnected."""
+    return respond_to_friend_request(request_id, accept=False)
+
+
+@app.route('/friends')
+def list_friends():
+    """US-32: everyone the logged-in user is connected with."""
+    user = require_logged_in_user()
+    friends = friends_of(user)
+    return jsonify(count=len(friends), friends=[friend.username for friend in friends])
 
 def init_db():
     with app.app_context():
