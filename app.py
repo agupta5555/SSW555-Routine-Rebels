@@ -204,7 +204,8 @@ def habit_tracker():
 
         return redirect(url_for('habit_tracker'))
 
-    habits = Habit.query.order_by(Habit.created_at.desc()).all()
+    category_filter = selected_category_filter()
+    habits = habits_in_category(category_filter).order_by(Habit.created_at.desc()).all()
     dashboard_view = request.args.get('view', 'all')
     if dashboard_view not in ('all', 'today'):
         abort(400, description='View must be all or today.')
@@ -215,6 +216,7 @@ def habit_tracker():
                   if not habit.scheduled_days_list or weekday in habit.scheduled_days_list]
     return render_template('apps/habit_tracker/index.html', page_id='habit-tracker', habits=habits,
                            dashboard_view=dashboard_view, today=today,
+                           category_filter=category_filter,
                            categories=Category.query.order_by(Category.name).all(),
                            frequencies=HABIT_FREQUENCIES,
                            due_today_ids={habit.id for habit in habits
@@ -257,9 +259,55 @@ def remove_completion(habit_id):
 
 @app.route('/habit-tracker/habits')
 def list_current_habits():
-    """US-11: all current habits, newest first."""
-    habits = Habit.query.order_by(Habit.created_at.desc()).all()
-    return jsonify(count=len(habits), habits=[habit.to_dict() for habit in habits])
+    """US-11: all current habits, newest first.
+
+    US-18: an optional ``category`` (id, name, or ``none``) shows only that category's habits.
+    """
+    category_filter = selected_category_filter()
+    habits = habits_in_category(category_filter).order_by(Habit.created_at.desc()).all()
+    response = {'count': len(habits), 'habits': [habit.to_dict() for habit in habits]}
+    if category_filter is not None:
+        response['category'] = describe_category_filter(category_filter)
+    return jsonify(response)
+
+
+UNCATEGORIZED = 'none'
+
+
+def selected_category_filter():
+    """US-18: the category chosen with ``?category=``.
+
+    Returns None for all habits, UNCATEGORIZED for habits without a category, or a
+    Category, looked up by id or by name (any letter case). 400 if it doesn't exist.
+    """
+    value = request.args.get('category', '').strip()
+    if not value or value.lower() == 'all':
+        return None
+    if value.lower() == UNCATEGORIZED:
+        return UNCATEGORIZED
+    if value.isdigit():
+        category = db.session.get(Category, int(value))
+    else:
+        category = Category.query.filter_by(name=value).first()
+    if category is None:
+        abort(400, description='Choose an existing category to filter by.')
+    return category
+
+
+def habits_in_category(category_filter):
+    """US-18: a habit query limited to the chosen category (all habits when None)."""
+    query = Habit.query
+    if category_filter == UNCATEGORIZED:
+        return query.filter(Habit.category_id.is_(None))
+    if category_filter is not None:
+        return query.filter(Habit.category_id == category_filter.id)
+    return query
+
+
+def describe_category_filter(category_filter):
+    if category_filter == UNCATEGORIZED:
+        return UNCATEGORIZED
+    return category_filter.name
 
 
 @app.route('/habit-tracker/habits/<int:habit_id>')
