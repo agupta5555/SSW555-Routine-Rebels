@@ -660,6 +660,33 @@ def list_friends():
 SHARED_PROGRESS_MAX_DAYS = 90
 
 
+@app.route('/friends/<int:friend_id>/remove', methods=['POST'])
+def remove_friend(friend_id):
+    """Remove a friendship and revoke habit shares in both directions."""
+    user = require_logged_in_user()
+    relationships = FriendRequest.query.filter(
+        ((FriendRequest.sender_id == user.id) & (FriendRequest.receiver_id == friend_id))
+        | ((FriendRequest.sender_id == friend_id) & (FriendRequest.receiver_id == user.id)),
+    ).all()
+    if friend_id == user.id or not any(row.status == 'accepted' for row in relationships):
+        abort(404, description='Friend relationship not found.')
+    shares = HabitShare.query.join(Habit).filter(
+        ((Habit.user_id == user.id) & (HabitShare.user_id == friend_id))
+        | ((Habit.user_id == friend_id) & (HabitShare.user_id == user.id)),
+    ).all()
+    for share in shares:
+        db.session.delete(share)
+    # Remove reverse requests too, so an old pending request cannot restore access.
+    for relationship in relationships:
+        db.session.delete(relationship)
+    db.session.commit()
+    if request.form.get('redirect') == 'profile':
+        friend = db.session.get(User, friend_id)
+        flash('Friend removed.', 'success')
+        return redirect(url_for('view_profile', username=friend.username))
+    return jsonify(removed=True, friend_id=friend_id)
+
+
 def shared_habit_for(user, habit_id):
     """US-37: the shared habit ``user`` takes part in, and their share (None for the owner).
 

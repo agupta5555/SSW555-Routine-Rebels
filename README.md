@@ -129,3 +129,17 @@ period independently of the weekday schedule. The view recalculates on each
 request, including after schedule changes or day rollover. **All habits**
 returns to the full list for managing schedules; the default view stays the
 full list.
+
+## Remove a friend
+
+Open a friend's profile and choose **Remove friend**. The relationship disappears
+from both users' friends lists, and friends-only profile progress is no longer
+visible to the removed friend. Habit shares between the two users are removed in
+both directions, including completion records attached to those shares; owned
+habits and their completion history remain intact. Public profiles remain public.
+
+`POST /friends/<user_id>/remove` requires login and an accepted friendship.
+It returns JSON by default; the profile form redirects back to the profile.
+Unrelated friendships and habit shares are preserved.
+
+Regression tests: `uv run pytest tests/test_remove_friend.py`.
