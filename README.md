@@ -23,6 +23,21 @@ creation (US-27).
 
 Regression tests: `uv run pytest tests/test_us28_log_in.py`.
 
+## Light and dark themes (US-40)
+
+Signed-in users can choose **Light** or **Dark** under `/settings/theme`. The
+selection is stored with the account and rendered on the server across the
+entire application, so the saved theme returns on the next login without a
+light-to-dark flash. Signed-out visitors use the light theme.
+
+Regression tests: `uv run pytest tests/test_us40_change_application_theme.py`.
+
+### Theme screenshots
+
+| Light | Dark |
+| --- | --- |
+| ![Routine Rebels light theme](docs/screenshots/us40-light-theme.png) | ![Routine Rebels dark theme](docs/screenshots/us40-dark-theme.png) |
+
 ## Record a habit completion (US-08)
 
 On the Habit Tracker, choose **Mark complete** for a habit due today. The

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Theme settings • Routine Rebels{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <div class="mb-8">
+        <p class="text-sm font-semibold uppercase tracking-wide text-[var(--color-primary)]">Account settings</p>
+        <h2 class="mt-1 text-3xl font-bold text-[var(--color-foreground)]">Application theme</h2>
+        <p class="mt-2 text-[var(--color-muted-foreground)]">Choose the appearance that feels best to you.</p>
+    </div>
+
+    {% if errors %}
+    <div role="alert" class="mb-5 rounded-lg border border-[var(--color-destructive)] bg-[var(--color-card)] px-4 py-3 text-[var(--color-destructive)]">
+        {% for error in errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('theme_settings') }}" class="space-y-5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6 shadow-sm">
+        <fieldset class="grid gap-4 sm:grid-cols-2">
+            <legend class="sr-only">Choose an application theme</legend>
+            <label class="cursor-pointer rounded-xl border border-[var(--color-border)] p-4 has-[:checked]:border-[var(--color-primary)] has-[:checked]:ring-2 has-[:checked]:ring-[var(--color-ring)]">
+                <span class="mb-4 block h-20 rounded-lg border border-[#F3E4C8] bg-[#FFFBEB] p-3">
+                    <span class="block h-3 w-2/3 rounded bg-[#D97706]"></span>
+                    <span class="mt-3 block h-2 w-full rounded bg-[#E7D8BE]"></span>
+                    <span class="mt-2 block h-2 w-4/5 rounded bg-[#E7D8BE]"></span>
+                </span>
+                <span class="flex items-center gap-2">
+                    <input type="radio" name="theme" value="light" class="accent-[var(--color-primary)]" {% if user.resolved_theme == 'light' %}checked{% endif %}>
+                    <span class="font-semibold text-[var(--color-foreground)]">Light</span>
+                </span>
+            </label>
+            <label class="cursor-pointer rounded-xl border border-[var(--color-border)] p-4 has-[:checked]:border-[var(--color-primary)] has-[:checked]:ring-2 has-[:checked]:ring-[var(--color-ring)]">
+                <span class="mb-4 block h-20 rounded-lg border border-[#4B5563] bg-[#111827] p-3">
+                    <span class="block h-3 w-2/3 rounded bg-[#FBBF24]"></span>
+                    <span class="mt-3 block h-2 w-full rounded bg-[#4B5563]"></span>
+                    <span class="mt-2 block h-2 w-4/5 rounded bg-[#4B5563]"></span>
+                </span>
+                <span class="flex items-center gap-2">
+                    <input type="radio" name="theme" value="dark" class="accent-[var(--color-primary)]" {% if user.resolved_theme == 'dark' %}checked{% endif %}>
+                    <span class="font-semibold text-[var(--color-foreground)]">Dark</span>
+                </span>
+            </label>
+        </fieldset>
+        <button type="submit" class="rounded-lg bg-[var(--color-primary)] px-5 py-2.5 font-semibold text-[var(--color-on-primary)] hover:opacity-90">Save theme</button>
+    </form>
+</div>
+{% endblock %}

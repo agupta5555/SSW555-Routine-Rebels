@@ -6,6 +6,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from extensions import db
 
+THEMES = ('light', 'dark')
+
 
 def _parse_completion_dates(history):
     """Read JSON history and legacy comma-separated dates without rewriting it."""
@@ -29,6 +31,7 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(30, collation='NOCASE'), nullable=False, unique=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    theme = db.Column(db.String(10), nullable=False, default='light', server_default='light')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def set_password(self, password):
@@ -36,6 +39,11 @@ class User(db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+    @property
+    def resolved_theme(self):
+        """US-40: return a safe saved theme, falling back to light."""
+        return self.theme if self.theme in THEMES else 'light'
 
 
 #: Canonical order used whenever scheduled days are saved or displayed.
