@@ -18,6 +18,7 @@ from models import (  # noqa: E402
     DEFAULT_FREQUENCY,
     HABIT_FREQUENCIES,
     PROFILE_VISIBILITIES,
+    THEMES,
     WEEKDAYS,
     Category,
     Habit,
@@ -90,6 +91,14 @@ def login():
     return redirect(url_for('habit_tracker'))
 
 
+@app.route('/logout', methods=['POST'])
+def logout():
+    """US-29: end the current browser session and return to the login screen."""
+    session.clear()
+    flash('You have been logged out.')
+    return redirect(url_for('login'))
+
+
 def logged_in_user():
     """Return the session's user, clearing a stale account reference."""
     user_id = session.get('user_id')
@@ -122,6 +131,37 @@ def privacy_settings():
     return render_template(
         'settings/privacy.html', page_id='privacy-settings', user=user,
         visibilities=PROFILE_VISIBILITIES,
+    )
+
+
+@app.context_processor
+def inject_active_theme():
+    """Apply the account preference to every rendered page without client-side flashing."""
+    user = logged_in_user()
+    return {'active_theme': user.resolved_theme if user else 'light'}
+
+
+@app.route('/settings/theme', methods=['GET', 'POST'])
+def theme_settings():
+    """US-40: save a signed-in user's light or dark application theme."""
+    user = logged_in_user()
+    if user is None:
+        return redirect(url_for('login'))
+
+    if request.method == 'POST':
+        theme = request.form.get('theme', '').strip().lower()
+        if theme not in THEMES:
+            return render_template(
+                'settings/theme.html', page_id='theme-settings', user=user,
+                themes=THEMES, errors=['Choose either the light or dark theme.'],
+            ), 400
+        user.theme = theme
+        db.session.commit()
+        flash(f'{theme.title()} theme saved.')
+        return redirect(url_for('theme_settings'))
+
+    return render_template(
+        'settings/theme.html', page_id='theme-settings', user=user, themes=THEMES,
     )
 
 
@@ -501,6 +541,10 @@ def init_db():
             if 'user_id' not in habit_columns:
                 connection.execute(text(
                     'ALTER TABLE habit ADD COLUMN user_id INTEGER REFERENCES user(id)'
+                ))
+            if 'theme' not in user_columns:
+                connection.execute(text(
+                    "ALTER TABLE user ADD COLUMN theme VARCHAR(10) NOT NULL DEFAULT 'light'"
                 ))
             if 'category_id' not in habit_columns:
                 connection.execute(text(

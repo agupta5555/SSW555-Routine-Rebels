@@ -33,6 +33,29 @@ signed in are associated with that account for the profile summary.
 
 Regression tests: `uv run pytest tests/test_us34_control_profile_privacy.py`.
 
+## Log out (US-29)
+
+When signed in, choose **Log out** in the desktop or mobile navigation. The
+app clears the browser session and returns to the login screen. Logout uses a
+POST request so links, crawlers, and page prefetching cannot end a session.
+
+Regression tests: `uv run pytest tests/test_us29_log_out.py`.
+
+## Light and dark themes (US-40)
+
+Signed-in users can choose **Light** or **Dark** under `/settings/theme`. The
+selection is stored with the account and rendered on the server across the
+entire application, so the saved theme returns on the next login without a
+light-to-dark flash. Signed-out visitors use the light theme.
+
+Regression tests: `uv run pytest tests/test_us40_change_application_theme.py`.
+
+### Theme screenshots
+
+| Light | Dark |
+| --- | --- |
+| ![Routine Rebels light theme](docs/screenshots/us40-light-theme.png) | ![Routine Rebels dark theme](docs/screenshots/us40-dark-theme.png) |
+
 ## Record a habit completion (US-08)
 
 On the Habit Tracker, choose **Mark complete** for a habit due today. The

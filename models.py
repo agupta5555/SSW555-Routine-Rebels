@@ -7,6 +7,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from extensions import db
 
 PROFILE_VISIBILITIES = ('private', 'public')
+THEMES = ('light', 'dark')
 
 
 def _parse_completion_dates(history):
@@ -33,6 +34,7 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     profile_visibility = db.Column(db.String(10), nullable=False, default='private',
                                    server_default='private')
+    theme = db.Column(db.String(10), nullable=False, default='light', server_default='light')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     habits = db.relationship('Habit', back_populates='user')
 
@@ -47,6 +49,11 @@ class User(db.Model):
         return self.profile_visibility == 'public' or (
             viewer is not None and viewer.id == self.id
         )
+
+    @property
+    def resolved_theme(self):
+        """US-40: return a safe saved theme, falling back to light."""
+        return self.theme if self.theme in THEMES else 'light'
 
 
 #: Canonical order used whenever scheduled days are saved or displayed.
