@@ -6,7 +6,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from extensions import db
 
-PROFILE_VISIBILITIES = ('private', 'public')
+PROFILE_VISIBILITIES = ('private', 'friends', 'public')
 THEMES = ('light', 'dark')
 
 
@@ -45,10 +45,26 @@ class User(db.Model):
         return check_password_hash(self.password_hash, password)
 
     def can_share_progress_with(self, viewer):
-        """US-34: owners and users with a public profile may see progress."""
-        return self.profile_visibility == 'public' or (
-            viewer is not None and viewer.id == self.id
-        )
+        """US-34/US-35: who may see this user's progress.
+
+        Public profiles are visible to everyone, friends-only profiles to the
+        owner and accepted friends, and private profiles to the owner only.
+        """
+        if self.profile_visibility == 'public':
+            return True
+        if viewer is None:
+            return False
+        if viewer.id == self.id:
+            return True
+        return self.profile_visibility == 'friends' and self.is_friends_with(viewer)
+
+    def is_friends_with(self, other):
+        """US-35: True when the two users are connected by an accepted friend request."""
+        return FriendRequest.query.filter(
+            FriendRequest.status == FRIEND_REQUEST_ACCEPTED,
+            ((FriendRequest.sender_id == self.id) & (FriendRequest.receiver_id == other.id))
+            | ((FriendRequest.sender_id == other.id) & (FriendRequest.receiver_id == self.id)),
+        ).first() is not None
 
     @property
     def resolved_theme(self):

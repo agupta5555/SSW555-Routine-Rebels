@@ -8,6 +8,9 @@
         <p class="text-sm font-semibold uppercase tracking-wide text-[var(--color-primary)]">Routine Rebels profile</p>
         <h2 class="mt-1 text-3xl font-bold text-[var(--color-foreground)]">{{ profile_user.username }}</h2>
         <p class="mt-2 text-sm text-[var(--color-muted-foreground)]">Member since {{ profile_user.created_at.strftime('%B %Y') }}</p>
+        {% if is_friend %}
+        <span class="mt-3 inline-block text-xs font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] px-2 py-0.5 rounded-full" data-testid="friend-badge">Friend</span>
+        {% endif %}
 
         {% if can_view_progress %}
         <section aria-labelledby="progress-heading" class="mt-8">
@@ -26,6 +29,26 @@
                     <p class="text-sm text-[var(--color-muted-foreground)]">Completed today</p>
                 </div>
             </div>
+
+            {% if habit_progress %}
+            <h4 class="mt-6 mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">Habits</h4>
+            <ul class="divide-y divide-[var(--color-border)] border border-[var(--color-border)] rounded-xl" data-testid="habit-progress">
+                {% for habit in habit_progress %}
+                <li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                    <span class="flex items-center gap-2">
+                        <span class="font-semibold text-[var(--color-foreground)]">{{ habit.name }}</span>
+                        <span class="text-xs font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] px-2 py-0.5 rounded-full">{{ habit.frequency|capitalize }}</span>
+                    </span>
+                    <span class="flex items-center gap-2 text-sm">
+                        <span class="text-[var(--color-foreground)]">{{ habit.streak }} {{ habit.period }} streak</span>
+                        {% if habit.completed_today %}
+                        <span class="text-xs font-medium text-[var(--color-on-primary)] bg-[var(--color-primary)] px-2 py-0.5 rounded-full">Done today</span>
+                        {% endif %}
+                    </span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
         </section>
         {% else %}
         <div class="mt-8 rounded-xl border border-[var(--color-border)] bg-[var(--color-muted)] p-5">

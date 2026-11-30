@@ -126,7 +126,7 @@ def privacy_settings():
             return render_template(
                 'settings/privacy.html', page_id='privacy-settings', user=user,
                 visibilities=PROFILE_VISIBILITIES,
-                errors=['Choose either private or public profile visibility.'],
+                errors=['Choose private, friends only, or public profile visibility.'],
             ), 400
         user.profile_visibility = visibility
         db.session.commit()
@@ -190,16 +190,29 @@ def view_profile(username):
     viewer = logged_in_user()
     can_view_progress = profile_user.can_share_progress_with(viewer)
     progress = None
+    habit_progress = []
     if can_view_progress:
-        habits = Habit.query.filter_by(user_id=profile_user.id).all()
+        habits = Habit.query.filter_by(user_id=profile_user.id).order_by(Habit.name).all()
+        today = date.today()
         progress = {
             'habits': len(habits),
             'completions': sum(len(habit.completed_dates_list) for habit in habits),
             'completed_today': sum(habit.completed_today for habit in habits),
         }
+        # US-35: per-habit progress so friends can motivate each other.
+        habit_progress = [{
+            'name': habit.name,
+            'frequency': habit.frequency,
+            'period': habit.frequency_period,
+            'streak': habit.current_streak(today),
+            'completed_today': habit.completed_today,
+        } for habit in habits]
+    is_friend = (viewer is not None and viewer.id != profile_user.id
+                 and profile_user.is_friends_with(viewer))
     return render_template(
         'profile/view.html', page_id='profile', profile_user=profile_user,
         can_view_progress=can_view_progress, progress=progress,
+        habit_progress=habit_progress, is_friend=is_friend,
     )
 
 

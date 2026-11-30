@@ -27,6 +27,13 @@
                 </span>
             </label>
             <label class="flex cursor-pointer gap-3 rounded-xl border border-[var(--color-border)] p-4 has-[:checked]:border-[var(--color-primary)] has-[:checked]:bg-[var(--color-muted)]">
+                <input type="radio" name="profile_visibility" value="friends" class="mt-1 accent-[var(--color-primary)]" {% if user.profile_visibility == 'friends' %}checked{% endif %}>
+                <span>
+                    <span class="block font-semibold text-[var(--color-foreground)]">Friends only</span>
+                    <span class="block text-sm text-[var(--color-muted-foreground)]">Only you and your friends can see your habit progress.</span>
+                </span>
+            </label>
+            <label class="flex cursor-pointer gap-3 rounded-xl border border-[var(--color-border)] p-4 has-[:checked]:border-[var(--color-primary)] has-[:checked]:bg-[var(--color-muted)]">
                 <input type="radio" name="profile_visibility" value="public" class="mt-1 accent-[var(--color-primary)]" {% if user.profile_visibility == 'public' %}checked{% endif %}>
                 <span>
                     <span class="block font-semibold text-[var(--color-foreground)]">Public</span>
