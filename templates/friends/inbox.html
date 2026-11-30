@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Friend requests • Routine Rebels{% endblock %}
+{% block content %}
+<section class="max-w-3xl mx-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6">
+    <h1 class="text-2xl font-semibold mb-4">Incoming friend requests</h1>
+    <ul class="space-y-3">
+        {% for item in pending %}
+        <li class="flex flex-wrap items-center gap-4">
+            <a class="underline" href="{{ url_for('view_profile', username=item.sender.username) }}">{{ item.sender.username }}</a>
+            <form method="POST">
+                <input type="hidden" name="from_inbox" value="1">
+                <button class="underline" formaction="{{ url_for('accept_friend_request', request_id=item.id) }}">Accept</button>
+                <button class="underline ml-3" formaction="{{ url_for('decline_friend_request', request_id=item.id) }}">Decline</button>
+            </form>
+        </li>
+        {% else %}
+        <li>No pending requests.</li>
+        {% endfor %}
+    </ul>
+</section>
+{% endblock %}

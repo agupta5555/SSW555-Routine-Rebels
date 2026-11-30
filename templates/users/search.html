@@ -8,6 +8,7 @@
         <h2 class="font-display text-2xl font-semibold text-[var(--color-foreground)] mb-1">Find people</h2>
         <p class="text-sm text-[var(--color-muted-foreground)] mb-5">Search by username. Private profiles only appear when you type their exact username.</p>
 
+        <a class="underline inline-block mb-4" href="{{ url_for('friend_request_inbox') }}">Incoming friend requests</a>
         <form method="GET" action="{{ url_for('search_for_users') }}" role="search" class="flex flex-wrap gap-2">
             <label for="user-search" class="sr-only">Username</label>
             <input type="search" id="user-search" name="q" value="{{ query }}" maxlength="30" autofocus
@@ -31,6 +32,12 @@
                     <span class="flex gap-2">
                         {% if result.id in friend_ids %}
                         <span class="text-xs font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] px-2 py-0.5 rounded-full">Friend</span>
+                        {% elif request_statuses.get(result.id) == 'pending' %}
+                        <span class="text-sm">Request pending</span>
+                        {% elif result.id not in request_statuses %}
+                        <form method="POST" action="{{ url_for('send_friend_request', receiver_id=result.id) }}">
+                            <button class="underline font-semibold" type="submit">Send friend request</button>
+                        </form>
                         {% endif %}
                         {% if result.profile_visibility != 'public' %}
                         <span class="text-xs font-medium text-[var(--color-muted-foreground)] bg-[var(--color-muted)] px-2 py-0.5 rounded-full">Private</span>
