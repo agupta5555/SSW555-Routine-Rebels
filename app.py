@@ -26,6 +26,7 @@ from models import (  # noqa: E402
     HabitShare,
     User,
     friends_of,
+    search_users,
     shared_habit_progress,
 )
 
@@ -167,6 +168,19 @@ def theme_settings():
     return render_template(
         'settings/theme.html', page_id='theme-settings', user=user, themes=THEMES,
     )
+
+
+@app.route('/users/search')
+def search_for_users():
+    """US-30: find other users by username so you can connect with people you know."""
+    user = logged_in_user()
+    if user is None:
+        return redirect(url_for('login'))
+    query = request.args.get('q', '').strip()[:30]
+    results = search_users(query, user)
+    friend_ids = {friend.id for friend in friends_of(user)}
+    return render_template('users/search.html', page_id='user-search', query=query,
+                           results=results, friend_ids=friend_ids)
 
 
 @app.route('/profile/<username>')

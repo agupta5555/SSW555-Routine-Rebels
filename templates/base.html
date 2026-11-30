@@ -73,6 +73,7 @@
                         </span>
                     </a>
                     {% if session.get('user_id') %}
+                        <a href="{{ url_for('search_for_users') }}" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)] transition-colors duration-200 cursor-pointer">Find people</a>
                         <a href="{{ url_for('privacy_settings') }}" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)] transition-colors duration-200 cursor-pointer">Privacy</a>
                     <form method="POST" action="{{ url_for('logout') }}">
                             <button type="submit" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)] transition-colors duration-200 cursor-pointer">Log out</button>
@@ -92,6 +93,7 @@
             <div class="px-2 pt-2 pb-3 space-y-1">
                 <a href="/habit-tracker" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Habit Tracker</a>
                 {% if session.get('user_id') %}
+                <a href="{{ url_for('search_for_users') }}" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Find people</a>
                 <a href="{{ url_for('privacy_settings') }}" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Privacy</a>
                 <form method="POST" action="{{ url_for('logout') }}">
                     <button type="submit" class="w-full text-left block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Log out</button>
