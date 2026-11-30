@@ -681,11 +681,13 @@ SHARED_PROGRESS_MAX_DAYS = 90
 def remove_friend(friend_id):
     """Remove a friendship and revoke habit shares in both directions."""
     user = require_logged_in_user()
+    db.session.execute(text("BEGIN IMMEDIATE"))
     relationships = FriendRequest.query.filter(
         ((FriendRequest.sender_id == user.id) & (FriendRequest.receiver_id == friend_id))
         | ((FriendRequest.sender_id == friend_id) & (FriendRequest.receiver_id == user.id)),
     ).all()
     if friend_id == user.id or not any(row.status == 'accepted' for row in relationships):
+        db.session.rollback()
         abort(404, description='Friend relationship not found.')
     shares = HabitShare.query.join(Habit).filter(
         ((Habit.user_id == user.id) & (HabitShare.user_id == friend_id))
@@ -727,17 +729,52 @@ def progress_days_arg():
     return int(value)
 
 
+def shared_habits_for(user):
+    owned = Habit.query.filter(Habit.user_id == user.id, Habit.shares.any()).all()
+    joined = [share.habit for share in HabitShare.query.filter_by(user_id=user.id).all()]
+    return sorted({habit.id: habit for habit in owned + joined}.values(),
+                  key=lambda habit: habit.name.lower())
+
+
 @app.route('/shared-habits')
 def list_shared_habits():
     """US-37: every shared habit the logged-in user owns or was shared, with this week's progress."""
-    user = require_logged_in_user()
-    owned = Habit.query.filter(Habit.user_id == user.id, Habit.shares.any()).all()
-    joined = [share.habit for share in HabitShare.query.filter_by(user_id=user.id).all()]
-    habits = sorted({habit.id: habit for habit in owned + joined}.values(),
-                    key=lambda habit: habit.name.lower())
+    habits = shared_habits_for(require_logged_in_user())
     today = date.today()
     return jsonify(count=len(habits),
                    habits=[shared_habit_progress(habit, today) for habit in habits])
+
+
+@app.route('/shared-habits/manage', methods=['GET', 'POST'])
+def manage_shared_habits():
+    """US-36: create one habit linked to its owner and an accepted friend."""
+    user = logged_in_user()
+    if user is None:
+        return redirect(url_for('login'))
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        description = request.form.get('description', '').strip()
+        if not name or len(name) > 100:
+            abort(400, description='Habit name must contain 1 to 100 characters.')
+        friend_id = request.form.get('friend_id', type=int)
+        if friend_id is None:
+            abort(400, description='Select a friend.')
+        frequency = selected_frequency()
+        # Serialize the friendship check with removal, which also revokes habit shares.
+        db.session.execute(text('BEGIN IMMEDIATE'))
+        friend = db.session.get(User, friend_id)
+        if friend is None or friend.id == user.id or not user.is_friends_with(friend):
+            db.session.rollback()
+            abort(403, description='Choose a user you are friends with.')
+        habit = Habit(name=name, description=description or None, frequency=frequency, user_id=user.id)
+        habit.shares.append(HabitShare(user=friend))
+        db.session.add(habit)
+        db.session.commit()
+        flash('Shared habit created.')
+        return redirect(url_for('manage_shared_habits'))
+
+    return render_template('apps/habit_tracker/shared.html', habits=shared_habits_for(user),
+                           friends=friends_of(user), frequencies=HABIT_FREQUENCIES)
 
 
 @app.route('/shared-habits/<int:habit_id>/progress')
