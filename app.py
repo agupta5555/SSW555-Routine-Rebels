@@ -17,6 +17,7 @@ db.init_app(app)
 from models import (  # noqa: E402
     DEFAULT_FREQUENCY,
     HABIT_FREQUENCIES,
+    PROFILE_VISIBILITIES,
     THEMES,
     WEEKDAYS,
     Category,
@@ -98,8 +99,8 @@ def logout():
     return redirect(url_for('login'))
 
 
-def session_user():
-    """Return the signed-in user, discarding a stale account reference."""
+def logged_in_user():
+    """Return the session's user, clearing a stale account reference."""
     user_id = session.get('user_id')
     user = db.session.get(User, user_id) if user_id is not None else None
     if user_id is not None and user is None:
@@ -107,17 +108,43 @@ def session_user():
     return user
 
 
+@app.route('/settings/privacy', methods=['GET', 'POST'])
+def privacy_settings():
+    """US-34: let a signed-in user control who can see profile progress."""
+    user = logged_in_user()
+    if user is None:
+        return redirect(url_for('login'))
+
+    if request.method == 'POST':
+        visibility = request.form.get('profile_visibility', '').strip().lower()
+        if visibility not in PROFILE_VISIBILITIES:
+            return render_template(
+                'settings/privacy.html', page_id='privacy-settings', user=user,
+                visibilities=PROFILE_VISIBILITIES,
+                errors=['Choose either private or public profile visibility.'],
+            ), 400
+        user.profile_visibility = visibility
+        db.session.commit()
+        flash('Privacy settings saved.')
+        return redirect(url_for('privacy_settings'))
+
+    return render_template(
+        'settings/privacy.html', page_id='privacy-settings', user=user,
+        visibilities=PROFILE_VISIBILITIES,
+    )
+
+
 @app.context_processor
 def inject_active_theme():
     """Apply the account preference to every rendered page without client-side flashing."""
-    user = session_user()
+    user = logged_in_user()
     return {'active_theme': user.resolved_theme if user else 'light'}
 
 
 @app.route('/settings/theme', methods=['GET', 'POST'])
 def theme_settings():
     """US-40: save a signed-in user's light or dark application theme."""
-    user = session_user()
+    user = logged_in_user()
     if user is None:
         return redirect(url_for('login'))
 
@@ -138,6 +165,26 @@ def theme_settings():
     )
 
 
+@app.route('/profile/<username>')
+def view_profile(username):
+    """US-34: enforce the owner's privacy choice whenever a profile is viewed."""
+    profile_user = User.query.filter_by(username=username).first_or_404()
+    viewer = logged_in_user()
+    can_view_progress = profile_user.can_share_progress_with(viewer)
+    progress = None
+    if can_view_progress:
+        habits = Habit.query.filter_by(user_id=profile_user.id).all()
+        progress = {
+            'habits': len(habits),
+            'completions': sum(len(habit.completed_dates_list) for habit in habits),
+            'completed_today': sum(habit.completed_today for habit in habits),
+        }
+    return render_template(
+        'profile/view.html', page_id='profile', profile_user=profile_user,
+        can_view_progress=can_view_progress, progress=progress,
+    )
+
+
 @app.route('/habit-tracker', methods=['GET', 'POST'])
 def habit_tracker():
     if request.method == 'POST':
@@ -146,6 +193,7 @@ def habit_tracker():
 
         if name:
             habit = Habit(name=name, description=description or None,
+                          user=logged_in_user(),
                           category=selected_category(), frequency=selected_frequency())
             db.session.add(habit)
             db.session.commit()
@@ -485,6 +533,15 @@ def init_db():
         habit_columns = {column['name'] for column in inspect(db.engine).get_columns('habit')}
         user_columns = {column['name'] for column in inspect(db.engine).get_columns('user')}
         with db.engine.begin() as connection:
+            if 'profile_visibility' not in user_columns:
+                connection.execute(text(
+                    "ALTER TABLE user ADD COLUMN profile_visibility VARCHAR(10) "
+                    "NOT NULL DEFAULT 'private'"
+                ))
+            if 'user_id' not in habit_columns:
+                connection.execute(text(
+                    'ALTER TABLE habit ADD COLUMN user_id INTEGER REFERENCES user(id)'
+                ))
             if 'theme' not in user_columns:
                 connection.execute(text(
                     "ALTER TABLE user ADD COLUMN theme VARCHAR(10) NOT NULL DEFAULT 'light'"
