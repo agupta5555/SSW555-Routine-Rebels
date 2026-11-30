@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Find people • Routine Rebels{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto">
+    <div class="rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6 shadow-sm">
+        <h2 class="font-display text-2xl font-semibold text-[var(--color-foreground)] mb-1">Find people</h2>
+        <p class="text-sm text-[var(--color-muted-foreground)] mb-5">Search by username. Private profiles only appear when you type their exact username.</p>
+
+        <form method="GET" action="{{ url_for('search_for_users') }}" role="search" class="flex flex-wrap gap-2">
+            <label for="user-search" class="sr-only">Username</label>
+            <input type="search" id="user-search" name="q" value="{{ query }}" maxlength="30" autofocus
+                placeholder="e.g. alex" autocomplete="off"
+                class="flex-1 min-w-0 px-4 py-2.5 border border-[var(--color-border)] rounded-lg bg-[var(--color-background)]">
+            <button type="submit"
+                class="px-5 py-2.5 bg-[var(--color-primary)] text-[var(--color-on-primary)] rounded-lg font-semibold hover:brightness-105 transition-[filter] duration-200 cursor-pointer">Search</button>
+        </form>
+
+        {% if query %}
+        <section aria-labelledby="results-heading" class="mt-6">
+            <h3 id="results-heading" class="text-sm font-semibold text-[var(--color-muted-foreground)] mb-3" data-testid="search-summary">
+                {{ results|length }} result{{ 's' if results|length != 1 }} for “{{ query }}”
+            </h3>
+            {% if results %}
+            <ul class="divide-y divide-[var(--color-border)] border border-[var(--color-border)] rounded-xl">
+                {% for result in results %}
+                <li class="flex items-center justify-between gap-3 px-4 py-3" data-testid="search-result">
+                    <a href="{{ url_for('view_profile', username=result.username) }}"
+                        class="font-semibold text-[var(--color-foreground)] hover:text-[var(--color-primary)]">{{ result.username }}</a>
+                    <span class="flex gap-2">
+                        {% if result.id in friend_ids %}
+                        <span class="text-xs font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] px-2 py-0.5 rounded-full">Friend</span>
+                        {% endif %}
+                        {% if result.profile_visibility != 'public' %}
+                        <span class="text-xs font-medium text-[var(--color-muted-foreground)] bg-[var(--color-muted)] px-2 py-0.5 rounded-full">Private</span>
+                        {% endif %}
+                    </span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="text-sm text-[var(--color-muted-foreground)]">No users match that username.</p>
+            {% endif %}
+        </section>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

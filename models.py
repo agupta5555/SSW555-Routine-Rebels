@@ -108,6 +108,31 @@ def friends_of(user):
     return sorted((request.receiver if request.sender_id == user.id else request.sender
                    for request in accepted), key=lambda friend: friend.username.lower())
 
+USER_SEARCH_LIMIT = 20
+
+
+def search_users(query, searcher):
+    """US-30: users whose username matches ``query``, excluding ``searcher``.
+
+    Public profiles match on any part of the username. Private profiles are
+    only returned for an exact (case-insensitive) username, so friends can
+    still find them but strangers cannot browse them. Exact matches come first.
+    """
+    query = (query or '').strip()
+    if not query:
+        return []
+    escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+    exact = db.func.lower(User.username) == query.lower()
+    partial = User.username.ilike(f'%{escaped}%', escape='\\')
+    matches = User.query.filter(
+        User.id != searcher.id,
+        exact | (partial & (User.profile_visibility == 'public')),
+    ).all()
+    matches.sort(key=lambda user: (user.username.lower() != query.lower(),
+                                   user.username.lower()))
+    return matches[:USER_SEARCH_LIMIT]
+
+
 #: Canonical order used whenever scheduled days are saved or displayed.
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
