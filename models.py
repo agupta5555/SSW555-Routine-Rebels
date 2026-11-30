@@ -139,6 +139,9 @@ class Habit(db.Model):
     # the habit's streak.
     grace_day_enabled = db.Column(db.Boolean, nullable=False, default=False,
                                   server_default='0')
+    # US-37: friends this habit is shared with; deleting the habit removes the shares.
+    shares = db.relationship('HabitShare', back_populates='habit',
+                             cascade='all, delete-orphan')
 
     @property
     def scheduled_days_list(self):
@@ -354,3 +357,96 @@ def calculate_streak_status(completed_dates, today, grace_day=False, scheduled_d
 def calculate_streak(completed_dates, today, grace_day=False, scheduled_days=None):
     """Count completed scheduled days in the current streak."""
     return calculate_streak_status(completed_dates, today, grace_day, scheduled_days)[0]
+
+
+class HabitShare(db.Model):
+    """US-37: a habit shared with a friend, who records their own completions."""
+    __table_args__ = (db.UniqueConstraint('habit_id', 'user_id'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    habit_id = db.Column(db.Integer, db.ForeignKey('habit.id'), nullable=False)
+    habit = db.relationship('Habit', back_populates='shares')
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    user = db.relationship('User')
+    # The friend's completion days, stored like Habit.completed_dates (JSON list).
+    completed_dates = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @property
+    def completed_dates_list(self):
+        return [date.fromisoformat(value)
+                for value in _parse_completion_dates(self.completed_dates)]
+
+    def mark_complete(self, day):
+        """Record a day once for this friend, retrying if another request changes it."""
+        day_string = day.isoformat()
+        while True:
+            previous = db.session.execute(
+                select(HabitShare.completed_dates).where(HabitShare.id == self.id)
+            ).scalar_one()
+            dates = _parse_completion_dates(previous)
+            if day_string in dates:
+                return False
+            result = db.session.execute(
+                update(HabitShare)
+                .where(HabitShare.id == self.id, HabitShare.completed_dates == previous)
+                .values(completed_dates=json.dumps([*dates, day_string]))
+                .execution_options(synchronize_session=False)
+            )
+            if result.rowcount == 1:
+                db.session.commit()
+                db.session.expire(self, ['completed_dates'])
+                return True
+            db.session.rollback()
+
+
+def shared_habit_participants(habit):
+    """US-37: (user, completion dates) for the owner and every friend sharing ``habit``."""
+    participants = []
+    if habit.user is not None:
+        participants.append((habit.user, habit.completed_dates_list))
+    participants.extend((share.user, share.completed_dates_list) for share in habit.shares)
+    return participants
+
+
+def shared_habit_progress(habit, today, days=7):
+    """US-37: each participant's progress over the last ``days`` days, plus how often
+    everyone completed the habit on the same day. Only scheduled days count."""
+    start = today - timedelta(days=days - 1)
+    created_on = habit.created_at.date() if habit.created_at else start
+    first_day = max(start, created_on)
+    scheduled = [first_day + timedelta(days=offset)
+                 for offset in range((today - first_day).days + 1)
+                 if habit.is_scheduled_on(first_day + timedelta(days=offset))]
+
+    def rate(count):
+        return round(100 * count / len(scheduled)) if scheduled else 0
+
+    people = []
+    completed_sets = []
+    for user, dates in shared_habit_participants(habit):
+        done = set(dates)
+        completed = [day for day in scheduled if day in done]
+        completed_sets.append(done)
+        people.append({
+            "username": user.username,
+            "role": "owner" if user.id == habit.user_id else "friend",
+            "completed": len(completed),
+            "completion_rate": rate(len(completed)),
+            "current_streak": calculate_streak(
+                dates, today, grace_day=habit.grace_day_enabled,
+                scheduled_days=habit.scheduled_days_list),
+            "completed_today": today in done,
+        })
+    together = [day for day in scheduled if all(day in done for done in completed_sets)]
+    return {
+        "habit_id": habit.id,
+        "name": habit.name,
+        "days": days,
+        "start": first_day.isoformat(),
+        "end": today.isoformat(),
+        "scheduled_days": len(scheduled),
+        "participants": people,
+        "completed_together": len(together),
+        "together_rate": rate(len(together)),
+    }
