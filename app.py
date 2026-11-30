@@ -2,7 +2,7 @@ import re
 from datetime import date, datetime, timedelta
 
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
-from sqlalchemy import inspect, text
+from sqlalchemy import insert, inspect, literal, select, text
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
@@ -180,8 +180,15 @@ def search_for_users():
     query = request.args.get('q', '').strip()[:30]
     results = search_users(query, user)
     friend_ids = {friend.id for friend in friends_of(user)}
+    relationships = FriendRequest.query.filter(
+        (FriendRequest.sender_id == user.id) | (FriendRequest.receiver_id == user.id),
+    ).all()
+    request_statuses = {
+        row.receiver_id if row.sender_id == user.id else row.sender_id: row.status
+        for row in relationships
+    }
     return render_template('users/search.html', page_id='user-search', query=query,
-                           results=results, friend_ids=friend_ids)
+                           results=results, friend_ids=friend_ids, request_statuses=request_statuses)
 
 
 @app.route('/profile/<username>')
@@ -615,14 +622,47 @@ def require_logged_in_user():
     return user
 
 
+@app.post('/friends/requests/send/<int:receiver_id>')
+def send_friend_request(receiver_id):
+    """US-31: send a pending request to another account."""
+    sender = require_logged_in_user()
+    if receiver_id == sender.id:
+        abort(400, description='Choose another user.')
+    receiver = db.get_or_404(User, receiver_id)
+    existing = select(FriendRequest.id).where(
+        ((FriendRequest.sender_id == sender.id) & (FriendRequest.receiver_id == receiver.id))
+        | ((FriendRequest.sender_id == receiver.id) & (FriendRequest.receiver_id == sender.id)),
+    )
+    # Check both directions in the same write so crossed requests cannot both win.
+    result = db.session.execute(insert(FriendRequest.__table__).from_select(
+        ['sender_id', 'receiver_id'],
+        select(literal(sender.id), literal(receiver.id)).where(~existing.exists()),
+    ))
+    if not result.rowcount:
+        abort(409, description='A friend request already exists between these users.')
+    db.session.commit()
+    flash(f'Friend request sent to {receiver.username}.')
+    return redirect(url_for('search_for_users', q=receiver.username))
+
+
+@app.get('/friends/inbox')
+def friend_request_inbox():
+    user = require_logged_in_user()
+    return render_template('friends/inbox.html', pending=pending_friend_requests(user))
+
+
+def pending_friend_requests(user):
+    return (FriendRequest.query
+            .filter_by(receiver_id=user.id, status='pending')
+            .order_by(FriendRequest.created_at.desc(), FriendRequest.id.desc())
+            .all())
+
+
 @app.route('/friends/requests')
 def list_friend_requests():
     """US-32: the logged-in user's pending incoming friend requests, newest first."""
     user = require_logged_in_user()
-    pending = (FriendRequest.query
-               .filter_by(receiver_id=user.id, status='pending')
-               .order_by(FriendRequest.created_at.desc(), FriendRequest.id.desc())
-               .all())
+    pending = pending_friend_requests(user)
     return jsonify(count=len(pending), requests=[request.to_dict() for request in pending])
 
 
@@ -636,6 +676,8 @@ def respond_to_friend_request(request_id, accept):
     if not friend_request.respond(accept):
         abort(409, description=f'This request was already {friend_request.status}.')
     db.session.commit()
+    if request.form.get('from_inbox') == '1':
+        return redirect(url_for('friend_request_inbox'))
     return jsonify(friend_request.to_dict())
 
 
