@@ -69,7 +69,7 @@ def test_us34_invalid_privacy_value_is_rejected(client):
     })
 
     assert response.status_code == 400
-    assert b'Choose either private or public' in response.data
+    assert b'Choose private, friends only, or public' in response.data
     assert User.query.filter_by(username='owner').one().profile_visibility == 'private'
 
 
