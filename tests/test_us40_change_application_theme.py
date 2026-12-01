@@ -70,8 +70,7 @@ def test_us40_dark_theme_remains_after_signing_in_again(client):
     register(client)
     login(client)
     client.post('/settings/theme', data={'theme': 'dark'})
-    with client.session_transaction() as flask_session:
-        flask_session.clear()
+    client.post('/logout', follow_redirects=True)
 
     signed_out_page = client.get('/')
     assert b'data-theme="light"' in signed_out_page.data

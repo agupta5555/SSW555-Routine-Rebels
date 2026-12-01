@@ -7,8 +7,7 @@ from models import FriendRequest, Habit, HabitShare, User
 
 
 def login_as(client, user):
-    with client.session_transaction() as session:
-        session['user_id'] = user.id
+    client.login_as(user)
 
 
 @pytest.fixture

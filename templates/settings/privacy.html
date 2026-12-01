@@ -17,6 +17,7 @@
     {% endif %}
 
     <form method="POST" action="{{ url_for('privacy_settings') }}" class="space-y-5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6 shadow-sm">
+        {% include "auth/csrf_input.html" %}
         <fieldset class="space-y-3">
             <legend class="font-display text-lg font-semibold text-[var(--color-foreground)]">Who can see my progress?</legend>
             <label class="flex cursor-pointer gap-3 rounded-xl border border-[var(--color-border)] p-4 has-[:checked]:border-[var(--color-primary)] has-[:checked]:bg-[var(--color-muted)]">

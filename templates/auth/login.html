@@ -16,6 +16,7 @@
     {% endif %}
 
     <form method="POST" action="{{ url_for('login') }}" class="space-y-4">
+        {% include "auth/csrf_input.html" %}
         <div>
             <label for="username" class="block text-sm font-medium text-[var(--color-foreground)] mb-1.5">Username</label>
             <input type="text" id="username" name="username" value="{{ username or '' }}" required

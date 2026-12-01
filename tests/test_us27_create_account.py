@@ -28,14 +28,24 @@ def test_us27_registration_page_is_available(client):
     assert b'Create an account' in response.data
 
 
-def test_us27_valid_registration_creates_an_account(client):
-    """AC: Valid account information creates the account."""
+def test_us27_valid_registration_creates_an_account_and_signs_in(client):
+    with client.session_transaction() as flask_session:
+        flask_session['temporary_preference'] = 'old session state'
+
     response = register(client, follow_redirects=True)
 
     assert response.status_code == 200
+    assert response.request.path == '/habit-tracker'
     assert b'Account created for neil.' in response.data
+    assert response.data.count(b'action="/logout"') == 2
+    assert b'href="/login"' not in response.data
+    assert b'href="/register"' not in response.data
     user = User.query.filter_by(username='neil').one()
     assert user.created_at is not None
+    assert client.get('/session/status').json['session_version']
+    with client.session_transaction() as flask_session:
+        assert flask_session['login_token']
+        assert 'temporary_preference' not in flask_session
 
 
 def test_us27_password_is_stored_securely(client):
@@ -99,7 +109,7 @@ def test_us27_failed_registration_keeps_username_but_not_password(client):
 
 
 def test_us27_create_account_link_is_in_navigation(client):
-    page = client.get('/habit-tracker').data.decode()
+    page = client.get('/').data.decode()
 
     assert 'href="/register"' in page
 

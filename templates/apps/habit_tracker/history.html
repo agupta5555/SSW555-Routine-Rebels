@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ habit.name }} · Completion history{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-3xl space-y-5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6">
+    <a class="text-sm underline" href="{{ url_for('habit_tracker') }}">Back to habits</a>
+    <h1 class="text-2xl font-semibold">Completion history for {{ habit.name }}</h1>
+    <form method="GET" class="flex flex-wrap items-end gap-3">
+        <input type="hidden" name="format" value="html">
+        <label class="text-sm">From
+            <input class="block rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-2" type="date" name="start" value="{{ start.isoformat() if start else '' }}">
+        </label>
+        <label class="text-sm">Through
+            <input class="block rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-2" type="date" name="end" value="{{ end.isoformat() if end else '' }}">
+        </label>
+        <button class="rounded-lg border border-[var(--color-border)] px-3 py-2">Apply dates</button>
+    </form>
+    {% if completions %}
+    <p>{{ completions|length }} check-in{{ 's' if completions|length != 1 else '' }}</p>
+    <ol class="list-disc space-y-2 pl-6">
+        {% for day in completions %}
+        <li><time datetime="{{ day.isoformat() }}">{{ day.strftime('%A, %B %d, %Y') }}</time></li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <p>No check-ins for the selected dates.</p>
+    {% endif %}
+</section>
+{% endblock %}

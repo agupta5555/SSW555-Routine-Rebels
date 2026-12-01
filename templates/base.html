@@ -72,12 +72,13 @@
                             Habits
                         </span>
                     </a>
-                    {% if session.get('user_id') %}
+                    {% if current_user %}
                         <a href="{{ url_for('view_leaderboard') }}" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)]">Leaderboard</a>
                         <a href="{{ url_for('search_for_users') }}" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)] transition-colors duration-200 cursor-pointer">Find people</a>
                         <a href="{{ url_for('manage_shared_habits') }}" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)] transition-colors duration-200 cursor-pointer">Shared habits</a>
                         <a href="{{ url_for('privacy_settings') }}" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)] transition-colors duration-200 cursor-pointer">Privacy</a>
                     <form method="POST" action="{{ url_for('logout') }}">
+                        {% include "auth/csrf_input.html" %}
                             <button type="submit" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)] transition-colors duration-200 cursor-pointer">Log out</button>
                     </form>
                     <a href="{{ url_for('theme_settings') }}" class="px-4 py-2 rounded-lg text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)] transition-colors duration-200 cursor-pointer">Theme</a>
@@ -94,12 +95,13 @@
         <div id="mobileMenu" class="hidden md:hidden bg-[var(--color-card)] border-t border-[var(--color-border)]">
             <div class="px-2 pt-2 pb-3 space-y-1">
                 <a href="/habit-tracker" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Habit Tracker</a>
-                {% if session.get('user_id') %}
+                {% if current_user %}
                 <a href="{{ url_for('view_leaderboard') }}" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)]">Leaderboard</a>
                 <a href="{{ url_for('search_for_users') }}" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Find people</a>
                 <a href="{{ url_for('manage_shared_habits') }}" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Shared habits</a>
                 <a href="{{ url_for('privacy_settings') }}" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Privacy</a>
                 <form method="POST" action="{{ url_for('logout') }}">
+                    {% include "auth/csrf_input.html" %}
                     <button type="submit" class="w-full text-left block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Log out</button>
                 </form>
                 <a href="{{ url_for('theme_settings') }}" class="block px-3 py-2 rounded-md text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Theme</a>
@@ -138,6 +140,37 @@
     </footer>
 
     <script>
+        const pageSession = {{ login_session_version | tojson }};
+        let checkingSession = false;
+
+        async function checkCurrentSession() {
+            if (checkingSession) return;
+            checkingSession = true;
+            try {
+                const response = await fetch({{ url_for('session_status') | tojson }},
+                    { cache: 'no-store', credentials: 'same-origin' });
+                if (response.ok && (await response.json()).session_version !== pageSession) {
+                    window.location.replace(window.location.href);
+                }
+            } catch {
+                // A temporary network error leaves the current page open.
+            } finally {
+                checkingSession = false;
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) checkCurrentSession();
+        });
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) checkCurrentSession();
+        });
+        if ('BroadcastChannel' in window) {
+            const sessionChannel = new BroadcastChannel('routine-rebels-session');
+            sessionChannel.addEventListener('message', checkCurrentSession);
+            sessionChannel.postMessage('check');
+        }
+
         function toggleMobileMenu() {
             const menu = document.getElementById('mobileMenu');
             const button = document.querySelector('[aria-controls="mobileMenu"]');

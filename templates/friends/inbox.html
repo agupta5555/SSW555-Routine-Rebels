@@ -8,6 +8,7 @@
         <li class="flex flex-wrap items-center gap-4">
             <a class="underline" href="{{ url_for('view_profile', username=item.sender.username) }}">{{ item.sender.username }}</a>
             <form method="POST">
+                {% include "auth/csrf_input.html" %}
                 <input type="hidden" name="from_inbox" value="1">
                 <button class="underline" formaction="{{ url_for('accept_friend_request', request_id=item.id) }}">Accept</button>
                 <button class="underline ml-3" formaction="{{ url_for('decline_friend_request', request_id=item.id) }}">Decline</button>

@@ -1,6 +1,6 @@
 """Leaderboard rankings, selection, and progress privacy."""
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -31,8 +31,7 @@ def connect(first, second, status='accepted'):
 
 def login(client, user):
     db.session.commit()
-    with client.session_transaction() as session:
-        session['user_id'] = user.id
+    client.login_as(user)
 
 
 def test_selected_measure_changes_rankings(client):
@@ -52,9 +51,9 @@ def test_schedules_creation_and_window_boundaries(client):
     me = person('me')
     habit(me, [0, 0, 1, 6, 7, -1], scheduled_days='Mon,Tue')
     recent = habit(me, [0, 1, 2])
-    recent.created_at = datetime.combine(TODAY - timedelta(days=1), datetime.min.time())
+    recent.created_at = datetime.combine(TODAY - timedelta(days=1), time(12))
     future = habit(me, [-1])
-    future.created_at = datetime.combine(TODAY + timedelta(days=1), datetime.min.time())
+    future.created_at = datetime.combine(TODAY + timedelta(days=1), time(12))
     db.session.commit()
     row = friends_leaderboard(me, TODAY)[0]
     assert (row['completed'], row['scheduled'], row['completion_rate']) == (4, 4, 100)
@@ -101,7 +100,7 @@ def test_exact_rates_rank_before_display_rounding(client):
         habit(me, [0] if i == 0 else [])
         row = habit(friend, [0] if i == 0 else [])
         if i == 99:
-            row.created_at = datetime.combine(TODAY - timedelta(days=28), datetime.min.time())
+            row.created_at = datetime.combine(TODAY - timedelta(days=28), time(12))
     db.session.commit()
     rows = friends_leaderboard(me, TODAY, days=30)
     assert [r['username'] for r in rows] == ['zzz', 'aaa']

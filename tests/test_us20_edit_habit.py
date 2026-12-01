@@ -7,9 +7,9 @@ from models import Category, Habit
 
 
 @pytest.fixture
-def habit(app):
-    category = Category(name='Learning')
-    habit = Habit(name='Read', description='Ten pages', frequency='weekly',
+def habit(habit_owner, app):
+    category = Category(user_id=habit_owner.id, name='Learning')
+    habit = Habit(user_id=habit_owner.id, name='Read', description='Ten pages', frequency='weekly',
                   category=category, reminder_time='09:00', scheduled_days='Mon,Fri',
                   completed_dates='["2026-11-01"]')
     db.session.add(habit)
@@ -17,9 +17,9 @@ def habit(app):
     return habit
 
 
-def test_edit_saves_and_displays_changes_without_losing_history(client, habit):
+def test_edit_saves_and_displays_changes_without_losing_history(habit_client, habit):
     habit_id, created_at, category_id = habit.id, habit.created_at, habit.category_id
-    response = client.post(f'/habit-tracker/{habit_id}/edit', data={
+    response = habit_client.post(f'/habit-tracker/{habit_id}/edit', data={
         'name': '  Evening reading  ', 'description': '  Twenty pages  ',
         'frequency': 'monthly',
     }, follow_redirects=True)
@@ -34,20 +34,20 @@ def test_edit_saves_and_displays_changes_without_losing_history(client, habit):
     assert stored.scheduled_days == 'Mon,Fri'
     assert stored.completed_dates == '["2026-11-01"]'
     assert Habit.query.count() == 1
-    page = client.get('/habit-tracker').data
+    page = habit_client.get('/habit-tracker').data
     assert b'Evening reading' in page and b'Twenty pages' in page and b'Monthly' in page
 
 
-def test_edit_form_contains_current_description_and_frequency(client, habit):
-    page = client.get('/habit-tracker').data
+def test_edit_form_contains_current_description_and_frequency(habit_client, habit):
+    page = habit_client.get('/habit-tracker').data
     assert f'id="habit-description-{habit.id}" name="description"'.encode() in page
     assert b'>Ten pages</textarea>' in page
     assert b'value="weekly" selected' in page
     assert b'Save changes' in page
 
 
-def test_description_can_be_cleared_and_omitted_frequency_is_preserved(client, habit):
-    client.post(f'/habit-tracker/{habit.id}/edit', data={'name': 'Read', 'description': '  '})
+def test_description_can_be_cleared_and_omitted_frequency_is_preserved(habit_client, habit):
+    habit_client.post(f'/habit-tracker/{habit.id}/edit', data={'name': 'Read', 'description': '  '})
     db.session.refresh(habit)
     assert habit.description is None
     assert habit.frequency == 'weekly'
@@ -57,12 +57,12 @@ def test_description_can_be_cleared_and_omitted_frequency_is_preserved(client, h
     {'name': ''}, {'name': '   '}, {'name': 'x' * 101},
     {'name': 'Changed', 'description': 'Changed', 'frequency': 'hourly'},
 ])
-def test_invalid_edits_leave_saved_information_unchanged(client, habit, data):
-    assert client.post(f'/habit-tracker/{habit.id}/edit', data=data).status_code == 400
+def test_invalid_edits_leave_saved_information_unchanged(habit_client, habit, data):
+    assert habit_client.post(f'/habit-tracker/{habit.id}/edit', data=data).status_code == 400
     db.session.remove()
     stored = db.session.get(Habit, habit.id)
     assert (stored.name, stored.description, stored.frequency) == ('Read', 'Ten pages', 'weekly')
 
 
-def test_edit_missing_habit_returns_404(client):
-    assert client.post('/habit-tracker/9999/edit', data={'name': 'Read'}).status_code == 404
+def test_edit_missing_habit_returns_404(habit_client):
+    assert habit_client.post('/habit-tracker/9999/edit', data={'name': 'Read'}).status_code == 404

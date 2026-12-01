@@ -1,28 +1,26 @@
 """
-US-01: Mark Habit as Complete
+US-08 and US-14: Record a completion and view the current streak.
 
 As a busy student, I want to mark a habit as done for the day so that I
 can see my progress and stay motivated to keep my streak going.
 """
 
-import pytest
-
+from extensions import db
 from models import Habit
 
 
-@pytest.mark.xfail(reason="US-01: marking a habit as complete is not implemented yet")
-def test_us01_mark_habit_as_complete(client):
+def test_marking_habit_complete_updates_current_streak(habit_owner, habit_client):
     """AC: Marking a habit done increments its streak count."""
     # Arrange
-    habit = Habit(name="Drink water", description="Hydration", streak=0)
-    from extensions import db
+    habit = Habit(user_id=habit_owner.id, name="Drink water", description="Hydration")
     db.session.add(habit)
     db.session.commit()
 
     # Act
-    client.post(f"/habit-tracker/{habit.id}/complete")
+    response = habit_client.post(f"/habit-tracker/{habit.id}/complete", follow_redirects=True)
 
     # Assert
-    stored = Habit.query.get(habit.id)
-    assert stored.streak == 1
+    stored = db.session.get(Habit, habit.id)
+    assert stored.current_streak() == 1
     assert stored.completed_today is True
+    assert b'1 day streak' in response.data

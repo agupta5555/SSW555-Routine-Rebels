@@ -9,13 +9,13 @@ from extensions import db
 from models import Habit
 
 
-def test_us02_schedule_is_saved_and_shown_on_dashboard(client):
+def test_us02_schedule_is_saved_and_shown_on_dashboard(habit_owner, habit_client):
     """AC: Selecting specific days and saving schedules the habit for only those days."""
-    habit = Habit(name="Go to the gym")
+    habit = Habit(user_id=habit_owner.id, name="Go to the gym")
     db.session.add(habit)
     db.session.commit()
 
-    response = client.post(
+    response = habit_client.post(
         f"/habit-tracker/{habit.id}/schedule",
         data={"days": ["Mon", "Wed", "Fri"]},
         follow_redirects=True,
@@ -27,13 +27,13 @@ def test_us02_schedule_is_saved_and_shown_on_dashboard(client):
     assert b"Scheduled: Mon, Wed, Fri" in response.data
 
 
-def test_us02_schedule_excludes_unselected_days(client):
+def test_us02_schedule_excludes_unselected_days(habit_owner, habit_client):
     """AC: Days that were not selected are not part of the saved schedule."""
-    habit = Habit(name="Journal")
+    habit = Habit(user_id=habit_owner.id, name="Journal")
     db.session.add(habit)
     db.session.commit()
 
-    client.post(f"/habit-tracker/{habit.id}/schedule", data={"days": ["Tue", "Thu"]})
+    habit_client.post(f"/habit-tracker/{habit.id}/schedule", data={"days": ["Tue", "Thu"]})
 
     stored = db.session.get(Habit, habit.id)
     assert "Sat" not in stored.scheduled_days_list
@@ -41,44 +41,44 @@ def test_us02_schedule_excludes_unselected_days(client):
     assert set(stored.scheduled_days_list) == {"Tue", "Thu"}
 
 
-def test_us02_resaving_schedule_replaces_previous_selection(client):
+def test_us02_resaving_schedule_replaces_previous_selection(habit_owner, habit_client):
     """AC: Saving a new set of days replaces the old schedule rather than adding to it."""
-    habit = Habit(name="Stretch")
+    habit = Habit(user_id=habit_owner.id, name="Stretch")
     db.session.add(habit)
     db.session.commit()
 
-    client.post(f"/habit-tracker/{habit.id}/schedule", data={"days": ["Mon"]})
-    client.post(f"/habit-tracker/{habit.id}/schedule", data={"days": ["Tue", "Thu"]})
+    habit_client.post(f"/habit-tracker/{habit.id}/schedule", data={"days": ["Mon"]})
+    habit_client.post(f"/habit-tracker/{habit.id}/schedule", data={"days": ["Tue", "Thu"]})
 
     stored = db.session.get(Habit, habit.id)
     assert stored.scheduled_days_list == ["Tue", "Thu"]
 
 
-def test_us02_schedule_requires_at_least_one_day(client):
+def test_us02_schedule_requires_at_least_one_day(habit_owner, habit_client):
     """DoD: An empty selection is rejected and the existing schedule is left untouched."""
-    habit = Habit(name="Read", scheduled_days="Mon")
+    habit = Habit(user_id=habit_owner.id, name="Read", scheduled_days="Mon")
     db.session.add(habit)
     db.session.commit()
 
-    response = client.post(f"/habit-tracker/{habit.id}/schedule", data={})
+    response = habit_client.post(f"/habit-tracker/{habit.id}/schedule", data={})
 
     assert response.status_code == 400
     assert db.session.get(Habit, habit.id).scheduled_days == "Mon"
 
 
-def test_us02_invalid_day_is_rejected(client):
+def test_us02_invalid_day_is_rejected(habit_owner, habit_client):
     """AC: Only real weekday values can be scheduled."""
-    habit = Habit(name="Walk")
+    habit = Habit(user_id=habit_owner.id, name="Walk")
     db.session.add(habit)
     db.session.commit()
 
-    response = client.post(f"/habit-tracker/{habit.id}/schedule", data={"days": ["Funday"]})
+    response = habit_client.post(f"/habit-tracker/{habit.id}/schedule", data={"days": ["Funday"]})
 
     assert response.status_code == 400
     assert db.session.get(Habit, habit.id).scheduled_days is None
 
 
-def test_us02_schedule_for_missing_habit_returns_404(client):
+def test_us02_schedule_for_missing_habit_returns_404(habit_client):
     """Dependency: scheduling requires an existing habit."""
-    response = client.post("/habit-tracker/9999/schedule", data={"days": ["Mon"]})
+    response = habit_client.post("/habit-tracker/9999/schedule", data={"days": ["Mon"]})
     assert response.status_code == 404
