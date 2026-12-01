@@ -20,6 +20,7 @@
 <div class="bg-[var(--color-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-5 mb-8">
     <h3 class="font-display text-base font-semibold text-[var(--color-foreground)] mb-3">New category</h3>
     <form method="POST" action="{{ url_for('create_category') }}" class="flex flex-wrap items-end gap-3">
+        {% include "auth/csrf_input.html" %}
         <div class="flex-1 min-w-[180px]">
             <label for="category-name" class="sr-only">Category name</label>
             <input id="category-name" name="name" maxlength="100" required placeholder="e.g., Wellness"
@@ -33,14 +34,15 @@
     <div class="lg:col-span-2 bg-[var(--color-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-6 h-fit">
         <h3 class="font-display text-lg font-semibold text-[var(--color-foreground)] mb-5">Plant a new habit</h3>
         <form method="POST" action="/habit-tracker" class="space-y-4">
+            {% include "auth/csrf_input.html" %}
             <div>
                 <label for="habit-name" class="block text-sm font-medium text-[var(--color-muted-foreground)] mb-1.5">Habit Name</label>
-                <input type="text" id="habit-name" name="name"
+                <input type="text" id="habit-name" name="name" maxlength="100"
                     class="w-full px-3.5 py-2.5 text-sm border border-[var(--color-border)] rounded-lg bg-[var(--color-background)] focus:ring-2 focus:ring-[var(--color-ring)] focus:border-transparent transition-all duration-200"
                     placeholder="e.g., Morning Meditation" required>
             </div>
             <div>
-                <label for="habit-description" class="block text-sm font-medium text-[var(--color-muted-foreground)] mb-1.5">Intention</label>
+                <label for="habit-description" class="block text-sm font-medium text-[var(--color-muted-foreground)] mb-1.5">Intention or goal</label>
                 <textarea id="habit-description" name="description" rows="2"
                     class="w-full px-3.5 py-2.5 text-sm border border-[var(--color-border)] rounded-lg bg-[var(--color-background)] focus:ring-2 focus:ring-[var(--color-ring)] focus:border-transparent transition-all duration-200"
                     placeholder="Why does this matter to you?"></textarea>
@@ -58,6 +60,7 @@
                     <label for="habit-category" class="block text-sm font-medium text-[var(--color-muted-foreground)] mb-1.5">Category</label>
                     <select id="habit-category" name="category_id" class="w-full px-3.5 py-2.5 text-sm border border-[var(--color-border)] rounded-lg bg-[var(--color-background)]">
                         <option value="">None</option>
+                        {% for name in default_categories %}<option value="default:{{ name }}">{{ name }}</option>{% endfor %}
                         {% for category in categories %}
                         <option value="{{ category.id }}">{{ category.name }}</option>
                         {% endfor %}
@@ -78,13 +81,35 @@
 
     <div class="lg:col-span-3 bg-[var(--color-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-6">
         <nav aria-label="Habit views" class="flex flex-wrap gap-2 mb-4">
-            <a href="{{ url_for('habit_tracker', view='today') }}"{% if dashboard_view == 'today' %} aria-current="page"{% endif %}
+            <a href="{{ url_for('habit_tracker', view='today', category=category_value) }}"{% if dashboard_view == 'today' %} aria-current="page"{% endif %}
                 class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg border border-[var(--color-border)] {% if dashboard_view == 'today' %}bg-[var(--color-primary)] text-[var(--color-on-primary)]{% else %}text-[var(--color-foreground)] hover:bg-[var(--color-muted)]{% endif %}">Today</a>
-            <a href="{{ url_for('habit_tracker', view='all') }}"{% if dashboard_view == 'all' %} aria-current="page"{% endif %}
+            <a href="{{ url_for('habit_tracker', view='all', category=category_value) }}"{% if dashboard_view == 'all' %} aria-current="page"{% endif %}
                 class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg border border-[var(--color-border)] {% if dashboard_view == 'all' %}bg-[var(--color-primary)] text-[var(--color-on-primary)]{% else %}text-[var(--color-foreground)] hover:bg-[var(--color-muted)]{% endif %}">All habits</a>
             <a href="{{ url_for('view_weekly_summary') }}"
                 class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-foreground)] hover:bg-[var(--color-muted)]">Weekly summary</a>
+            <a href="{{ url_for('view_badges') }}"
+                class="inline-flex items-center min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg border border-[var(--color-border)] hover:bg-[var(--color-muted)]">Badges</a>
         </nav>
+        <form method="GET" action="{{ url_for('habit_tracker') }}" class="mb-4 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="view" value="{{ dashboard_view }}">
+            <label for="category-filter" class="text-sm font-medium">Filter by category</label>
+            <select id="category-filter" name="category" class="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-2 text-sm">
+                <option value="all">All categories</option>
+                <option value="none"{% if category_value == 'none' %} selected{% endif %}>Uncategorized</option>
+                {% for category in categories %}
+                <option value="{{ category.id }}"{% if category_value == category.id|string %} selected{% endif %}>{{ category.name }}</option>
+                {% endfor %}
+            </select>
+            <button class="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm">Apply</button>
+        </form>
+        <section aria-label="Daily progress" class="mb-4 rounded-lg bg-[var(--color-muted)] p-3 text-sm">
+            {% if progress.total %}
+            <p id="daily-progress-label">{{ progress.done }} of {{ progress.total }} habits done · {{ progress.percent }}%</p>
+            <progress aria-labelledby="daily-progress-label" value="{{ progress.done }}" max="{{ progress.total }}" class="w-full accent-[var(--color-primary)]"></progress>
+            {% else %}
+            <p>No habits are scheduled for today{% if category_value %} in this category{% endif %}.</p>
+            {% endif %}
+        </section>
         {% if dashboard_view == 'today' %}
         <p class="text-sm text-[var(--color-muted-foreground)] mb-3">{{ today.strftime('%A, %B %d, %Y') }}</p>
         {% endif %}
@@ -98,6 +123,7 @@
         {% if habits %}
             <div class="space-y-3 max-h-[32rem] overflow-y-auto pr-1">
                 {% for habit in habits %}
+                {% set streak, grace_dates = habit.streak_status(today) %}
                 <div class="p-4 rounded-xl border border-[var(--color-border)] hover:shadow-sm transition-shadow duration-200">
                     <div class="flex items-start justify-between gap-2 mb-1.5">
                         <div class="flex items-center gap-2 flex-wrap">
@@ -112,7 +138,7 @@
                             {% endif %}
                         </div>
                         <span class="text-xs text-[var(--color-muted-foreground)] whitespace-nowrap pt-0.5">
-                            {{ habit.created_at.strftime('%b %d') }}
+                            {{ habit.created_on.strftime('%b %d') if habit.created_on else '' }}
                         </span>
                     </div>
                     {% if habit.description %}
@@ -125,10 +151,10 @@
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z"></path>
                             </svg>
-                            {{ habit.current_streak(today) }} {{ habit.frequency_period }} streak
+                            {{ streak }} {{ habit.frequency_period }} streak
                         </span>
                         <span class="inline-flex items-center text-xs font-medium text-[var(--color-muted-foreground)] bg-[var(--color-muted)] px-2.5 py-1 rounded-full">
-                            0% this {{ habit.frequency_period }}
+                            {{ habit.period_progress(today) }}% this {{ habit.frequency_period }}
                         </span>
                     </div>
                     {% if habit.reminder_time or habit.scheduled_days_list %}
@@ -153,14 +179,16 @@
                     {% endif %}
 
                     <div class="mt-3">
-                        {% if habit.completed_today %}
+                        {% if habit.completed_on(today) %}
                         <button type="button" disabled aria-label="{{ habit.name }} completed today"
                             class="min-h-[44px] px-4 py-2 text-sm font-semibold text-[var(--color-primary)] rounded-lg border border-[var(--color-border)] disabled:opacity-60 disabled:cursor-not-allowed">Completed today</button>
                         {% elif habit.id in due_today_ids %}
                         <form method="POST" action="{{ url_for('complete_habit', habit_id=habit.id) }}">
+                            {% include "auth/csrf_input.html" %}
                             {% if dashboard_view is defined and dashboard_view == 'today' %}
                             <input type="hidden" name="view" value="today">
                             {% endif %}
+                            {% if category_value %}<input type="hidden" name="dashboard_category" value="{{ category_value }}">{% endif %}
                             <button type="submit" aria-label="Mark {{ habit.name }} complete for today"
                                 class="min-h-[44px] px-4 py-2 text-sm font-semibold bg-[var(--color-primary)] text-[var(--color-on-primary)] rounded-lg cursor-pointer hover:brightness-105 transition-[filter] duration-200">
                                 Mark complete
@@ -171,22 +199,27 @@
                         {% endif %}
                     </div>
 
-                    {% set grace_dates = habit.streak_status(today)[1] %}
                     {% if grace_dates %}
                     <p class="mt-2 text-sm text-[var(--color-muted-foreground)]" data-testid="grace-days">
                         Grace days: {% for day in grace_dates %}{{ day.isoformat() }}{% if not loop.last %}, {% endif %}{% endfor %}
                     </p>
                     {% endif %}
+                    {% if habit.frequency_period == 'day' %}
                     <form method="POST" action="{{ url_for('update_habit_grace_day', habit_id=habit.id) }}" class="mt-3">
+                        {% include "auth/csrf_input.html" %}
                         <label class="text-sm text-[var(--color-muted-foreground)]">
                             <input type="checkbox" name="enabled" {% if habit.grace_day_enabled %}checked{% endif %}>
                             Allow one grace day per week
                         </label>
                         <button type="submit" class="px-3 py-1.5 text-sm border border-[var(--color-border)] rounded-lg">Save grace setting</button>
                     </form>
+                    {% endif %}
 
                     <form method="POST" action="{{ url_for('log_check_in', habit_id=habit.id) }}"
                         class="mt-3 flex flex-wrap items-end gap-2">
+                        {% include "auth/csrf_input.html" %}
+                        {% if dashboard_view == 'today' %}<input type="hidden" name="view" value="today">{% endif %}
+                        {% if category_value %}<input type="hidden" name="dashboard_category" value="{{ category_value }}">{% endif %}
                         <div>
                             <label for="check-in-date-{{ habit.id }}" class="block text-xs font-medium text-[var(--color-muted-foreground)] mb-1">Back-fill a missed check-in</label>
                             <input type="date" id="check-in-date-{{ habit.id }}" name="completed_on"
@@ -204,9 +237,11 @@
                     {% if completions %}
                     <form method="POST" action="{{ url_for('remove_completion', habit_id=habit.id) }}"
                         class="mt-3 flex flex-wrap items-end gap-2" data-testid="remove-completion">
+                        {% include "auth/csrf_input.html" %}
                         {% if dashboard_view == 'today' %}
                         <input type="hidden" name="view" value="today">
                         {% endif %}
+                        {% if category_value %}<input type="hidden" name="dashboard_category" value="{{ category_value }}">{% endif %}
                         <div>
                             <label for="remove-completion-{{ habit.id }}" class="block text-xs font-medium text-[var(--color-muted-foreground)] mb-1">Remove a completion</label>
                             <select id="remove-completion-{{ habit.id }}" name="completed_on"
@@ -224,6 +259,10 @@
                         class="mt-3 inline-flex min-h-[44px] items-center px-4 py-2 text-sm font-semibold text-[var(--color-primary)] rounded-lg border border-[var(--color-border)] hover:bg-[var(--color-muted)]">
                         View 30-day calendar
                     </a>
+                    <a href="{{ url_for('view_completion_history', habit_id=habit.id, format='html') }}"
+                        class="mt-3 inline-flex min-h-[44px] items-center px-3 text-sm font-semibold text-[var(--color-primary)] underline">
+                        Completion history
+                    </a>
 
                     <details class="mt-3 group">
                         <summary class="text-sm font-medium text-[var(--color-primary)] cursor-pointer select-none inline-flex items-center gap-1 list-none">
@@ -236,6 +275,7 @@
                         <div class="mt-4 pl-5 border-l border-[var(--color-border)] space-y-4">
                             <form method="POST" action="{{ url_for('edit_habit', habit_id=habit.id) }}"
                                 class="flex flex-wrap items-end gap-2">
+                                {% include "auth/csrf_input.html" %}
                                 <div>
                                     <label for="habit-name-{{ habit.id }}" class="block text-xs font-medium text-[var(--color-muted-foreground)] mb-1">Name</label>
                                     <input type="text" id="habit-name-{{ habit.id }}" name="name" value="{{ habit.name }}"
@@ -258,10 +298,12 @@
                             </form>
                             <form method="POST" action="{{ url_for('update_habit_category', habit_id=habit.id) }}"
                                 class="flex flex-wrap items-end gap-2">
+                                {% include "auth/csrf_input.html" %}
                                 <div>
                                     <label for="habit-category-{{ habit.id }}" class="block text-xs font-medium text-[var(--color-muted-foreground)] mb-1">Category</label>
                                     <select id="habit-category-{{ habit.id }}" name="category_id" class="px-3 py-1.5 text-sm border border-[var(--color-border)] rounded-lg bg-[var(--color-background)]">
                                         <option value="">Uncategorized</option>
+                                        {% for name in default_categories %}<option value="default:{{ name }}">{{ name }}</option>{% endfor %}
                                         {% for category in categories %}
                                         <option value="{{ category.id }}"{% if habit.category_id == category.id %} selected{% endif %}>{{ category.name }}</option>
                                         {% endfor %}
@@ -271,6 +313,7 @@
                             </form>
                             <form method="POST" action="{{ url_for('update_habit_reminder', habit_id=habit.id) }}"
                                 class="flex flex-wrap items-end gap-2">
+                                {% include "auth/csrf_input.html" %}
                                 <div>
                                     <label for="reminder-time-{{ habit.id }}" class="block text-xs font-medium text-[var(--color-muted-foreground)] mb-1">
                                         Optional reminder
@@ -281,10 +324,19 @@
                                 </div>
                                 <button type="submit"
                                     class="px-3 py-1.5 text-sm font-medium border border-[var(--color-border)] text-[var(--color-foreground)] rounded-lg cursor-pointer hover:bg-[var(--color-muted)] transition-colors duration-200">
-                                    Save
+                                    Save reminder
                                 </button>
                             </form>
+                            {% if habit.reminder_on or habit.paused_reminder_time %}
+                            <form method="POST" action="{{ url_for('turn_off_reminder' if habit.reminder_on else 'turn_on_reminder', habit_id=habit.id) }}">
+                                {% include "auth/csrf_input.html" %}
+                                <button class="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm">
+                                    {{ 'Turn off reminder' if habit.reminder_on else 'Turn reminder back on' }}
+                                </button>
+                            </form>
+                            {% endif %}
                             <form method="POST" action="{{ url_for('update_habit_schedule', habit_id=habit.id) }}">
+                                {% include "auth/csrf_input.html" %}
                                 <label class="block text-xs font-medium text-[var(--color-muted-foreground)] mb-1.5">Scheduled days</label>
                                 <div class="flex flex-wrap gap-1.5 mb-2">
                                     {% for day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}
@@ -315,7 +367,9 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 10.5v6"></path>
                     </svg>
                 </div>
-                {% if dashboard_view == 'today' %}
+                {% if category_value %}
+                <p class="font-medium">No habits match this category.</p>
+                {% elif dashboard_view == 'today' %}
                 <p class="text-[var(--color-foreground)] font-medium mb-1">No habits due today</p>
                 <p class="text-sm text-[var(--color-muted-foreground)]">View all habits to review or update your schedule.</p>
                 {% else %}

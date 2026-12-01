@@ -9,15 +9,15 @@ from extensions import db
 from models import Habit
 
 
-def test_us04_add_reminder_to_existing_habit(client):
+def test_us04_add_reminder_to_existing_habit(habit_owner, habit_client):
     """AC: A reminder is stored and displayed for an existing habit."""
     # Arrange
-    habit = Habit(name="Go to the gym", description="Workout")
+    habit = Habit(user_id=habit_owner.id, name="Go to the gym", description="Workout")
     db.session.add(habit)
     db.session.commit()
 
     # Act
-    response = client.post(
+    response = habit_client.post(
         f"/habit-tracker/{habit.id}/reminder",
         data={"reminder_time": "18:00"},
         follow_redirects=True,
@@ -30,13 +30,13 @@ def test_us04_add_reminder_to_existing_habit(client):
     assert b"Reminder set for 18:00" in response.data
 
 
-def test_us04_reminder_is_optional_and_can_be_removed(client):
+def test_us04_reminder_is_optional_and_can_be_removed(habit_owner, habit_client):
     """A blank reminder time removes the reminder without deleting the habit."""
-    habit = Habit(name="Read", reminder_time="20:30")
+    habit = Habit(user_id=habit_owner.id, name="Read", reminder_time="20:30")
     db.session.add(habit)
     db.session.commit()
 
-    response = client.post(
+    response = habit_client.post(
         f"/habit-tracker/{habit.id}/reminder",
         data={"reminder_time": ""},
         follow_redirects=True,
@@ -49,13 +49,13 @@ def test_us04_reminder_is_optional_and_can_be_removed(client):
     assert b"Reminder set for" not in response.data
 
 
-def test_us04_rejects_invalid_reminder_time(client):
+def test_us04_rejects_invalid_reminder_time(habit_owner, habit_client):
     """Invalid times are rejected and do not overwrite the saved reminder."""
-    habit = Habit(name="Study", reminder_time="17:00")
+    habit = Habit(user_id=habit_owner.id, name="Study", reminder_time="17:00")
     db.session.add(habit)
     db.session.commit()
 
-    response = client.post(
+    response = habit_client.post(
         f"/habit-tracker/{habit.id}/reminder",
         data={"reminder_time": "25:99"},
     )

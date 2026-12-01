@@ -17,6 +17,7 @@
     {% endif %}
 
     <form method="POST" action="{{ url_for('theme_settings') }}" class="space-y-5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6 shadow-sm">
+        {% include "auth/csrf_input.html" %}
         <fieldset class="grid gap-4 sm:grid-cols-2">
             <legend class="sr-only">Choose an application theme</legend>
             <label class="cursor-pointer rounded-xl border border-[var(--color-border)] p-4 has-[:checked]:border-[var(--color-primary)] has-[:checked]:ring-2 has-[:checked]:ring-[var(--color-ring)]">

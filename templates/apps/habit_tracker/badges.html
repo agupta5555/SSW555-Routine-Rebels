@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Badges · Routine Rebels{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-3xl space-y-5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6">
+    <a class="text-sm underline" href="{{ url_for('habit_tracker') }}">Back to habits</a>
+    <h1 class="text-2xl font-semibold">Your badges</h1>
+    <p>{{ total }} recorded check-in{{ 's' if total != 1 else '' }}</p>
+    <ul class="grid gap-3 sm:grid-cols-3">
+        {% for goal, name in goals %}
+        <li class="rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)] p-4">
+            <h2 class="font-semibold">{{ name }}</h2>
+            {% if total >= goal %}
+            <p class="font-medium text-[var(--color-accent)]">Earned</p>
+            {% else %}
+            <p>{{ total }} of {{ goal }} check-ins</p>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endblock %}

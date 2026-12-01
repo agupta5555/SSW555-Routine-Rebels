@@ -23,7 +23,7 @@ def register_and_login(client, username='nikunj'):
 def test_us29_logout_view_clears_the_session_unit(app):
     """Unit: the view removes all existing session data before redirecting."""
     with app.test_request_context('/logout', method='POST'):
-        session['user_id'] = 42
+        session['login_token'] = 'stale session'
         session['temporary_preference'] = 'private'
 
         response = logout()
@@ -42,8 +42,11 @@ def test_us29_logged_in_user_can_log_out_and_return_to_login(client):
     assert response.status_code == 200
     assert b'You have been logged out.' in response.data
     assert b'>Log in</h2>' in response.data
+    assert b'action="/logout"' not in response.data
+    assert b'href="/register"' in response.data
     with client.session_transaction() as flask_session:
-        assert 'user_id' not in flask_session
+        assert 'login_token' not in flask_session
+    assert client.get('/settings/privacy').location == '/login'
 
 
 def test_us29_logout_is_post_only(client):
@@ -60,7 +63,7 @@ def test_us29_logout_is_safe_when_the_session_has_already_ended(client):
 
 
 def test_us29_navigation_shows_logout_only_for_logged_in_users(client):
-    anonymous_page = client.get('/habit-tracker').data.decode()
+    anonymous_page = client.get('/').data.decode()
 
     assert 'action="/logout"' not in anonymous_page
     assert 'href="/login"' in anonymous_page
@@ -70,3 +73,13 @@ def test_us29_navigation_shows_logout_only_for_logged_in_users(client):
 
     assert logged_in_page.count('action="/logout"') == 2
     assert 'href="/login"' not in logged_in_page
+
+
+def test_us29_missing_account_clears_stale_session(client):
+    with client.session_transaction() as flask_session:
+        flask_session['login_token'] = 'stale session'
+
+    assert client.get('/friends').status_code == 401
+    with client.session_transaction() as flask_session:
+        assert not flask_session
+    assert b'action="/logout"' not in client.get('/').data

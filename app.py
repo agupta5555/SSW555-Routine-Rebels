@@ -1,16 +1,21 @@
+import os
 import re
 from datetime import date, datetime, timedelta
 
-from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import insert, inspect, literal, select, text
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'dev-secret-key-change-in-production'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///app.db'
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///app.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['SESSION_COOKIE_NAME'] = 'routine_rebels_session'
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('SESSION_COOKIE_SECURE') == '1'
 
 db.init_app(app)
 
@@ -25,11 +30,52 @@ from models import (  # noqa: E402
     Habit,
     HabitShare,
     User,
+    daily_progress,
     friends_leaderboard,
     friends_of,
     search_users,
     shared_habit_progress,
 )
+from security import (  # noqa: E402
+    SessionCookieInterface,
+    csrf_token,
+    end_authenticated_session,
+    load_authenticated_user,
+    load_secret_key,
+    reserve_login_attempt,
+    start_authenticated_session,
+    validate_csrf,
+)
+
+app.config['SECRET_KEY'] = load_secret_key(app.instance_path)
+app.session_interface = SessionCookieInterface()
+app.jinja_env.globals['csrf_token'] = csrf_token
+
+HABIT_API_ENDPOINTS = {'list_current_habits', 'view_habit', 'view_completion_history'}
+DEFAULT_CATEGORY_NAMES = ('Health', 'Work', 'Other')
+BADGE_GOALS = ((1, 'First check-in'), (7, 'Seven check-ins'), (30, 'Thirty check-ins'))
+
+
+@app.before_request
+def prepare_request():
+    if request.endpoint in (None, 'static'):
+        return
+    validate_csrf()
+    load_authenticated_user(touch=request.endpoint != 'session_status')
+    rule = request.url_rule.rule
+    if g.current_user is None and (rule == '/habit-tracker' or rule.startswith('/habit-tracker/')):
+        if request.endpoint in HABIT_API_ENDPOINTS and not (
+            request.endpoint == 'view_completion_history' and request.args.get('format') == 'html'
+        ):
+            abort(401, description='Log in to view your habits.')
+        return redirect(url_for('login'))
+
+
+@app.after_request
+def prevent_personalized_response_caching(response):
+    if request.endpoint != 'static':
+        response.cache_control.no_store = True
+    return response
 
 
 @app.route('/')
@@ -74,6 +120,7 @@ def register():
         return render_template('auth/register.html', page_id='register',
                                errors=errors, username=username), 400
 
+    start_authenticated_session(user)
     flash(f'Account created for {username}.')
     return redirect(url_for('habit_tracker'))
 
@@ -86,13 +133,20 @@ def login():
 
     username = request.form.get('username', '').strip()
     password = request.form.get('password', '')
-    user = User.query.filter_by(username=username).first() if username else None
+    retry_after = reserve_login_attempt(username[:30])
+    if retry_after:
+        return render_template(
+            'auth/login.html', page_id='login', username=username[:30],
+            errors=['Too many login attempts. Please wait and try again.'],
+        ), 429, {'Retry-After': str(retry_after)}
+    user = (User.query.filter_by(username=username).first()
+            if USERNAME_PATTERN.fullmatch(username) and len(password) <= MAX_PASSWORD_LENGTH else None)
     if user is None or not user.check_password(password):
         return render_template('auth/login.html', page_id='login',
                                errors=['Invalid username or password.'],
                                username=username), 400
 
-    session['user_id'] = user.id
+    start_authenticated_session(user)
     flash(f'Logged in as {user.username}.')
     return redirect(url_for('habit_tracker'))
 
@@ -100,18 +154,18 @@ def login():
 @app.route('/logout', methods=['POST'])
 def logout():
     """US-29: end the current browser session and return to the login screen."""
-    session.clear()
+    end_authenticated_session()
     flash('You have been logged out.')
     return redirect(url_for('login'))
 
 
 def logged_in_user():
-    """Return the session's user, clearing a stale account reference."""
-    user_id = session.get('user_id')
-    user = db.session.get(User, user_id) if user_id is not None else None
-    if user_id is not None and user is None:
-        session.pop('user_id', None)
-    return user
+    return g.current_user
+
+
+@app.get('/session/status')
+def session_status():
+    return jsonify(session_version=g.login_session_version)
 
 
 @app.route('/settings/privacy', methods=['GET', 'POST'])
@@ -141,10 +195,14 @@ def privacy_settings():
 
 
 @app.context_processor
-def inject_active_theme():
-    """Apply the account preference to every rendered page without client-side flashing."""
+def inject_account_context():
+    """Use the resolved account for navigation and the active theme."""
     user = logged_in_user()
-    return {'active_theme': user.resolved_theme if user else 'light'}
+    return {
+        'current_user': user,
+        'active_theme': user.resolved_theme if user else 'light',
+        'login_session_version': g.login_session_version,
+    }
 
 
 @app.route('/settings/theme', methods=['GET', 'POST'])
@@ -179,7 +237,8 @@ def search_for_users():
         return redirect(url_for('login'))
     query = request.args.get('q', '').strip()[:30]
     results = search_users(query, user)
-    friend_ids = {friend.id for friend in friends_of(user)}
+    friends = friends_of(user)
+    friend_ids = {friend.id for friend in friends}
     relationships = FriendRequest.query.filter(
         (FriendRequest.sender_id == user.id) | (FriendRequest.receiver_id == user.id),
     ).all()
@@ -188,7 +247,8 @@ def search_for_users():
         for row in relationships
     }
     return render_template('users/search.html', page_id='user-search', query=query,
-                           results=results, friend_ids=friend_ids, request_statuses=request_statuses)
+                           results=results, friends=friends, friend_ids=friend_ids,
+                           request_statuses=request_statuses)
 
 
 @app.route('/profile/<username>')
@@ -205,7 +265,7 @@ def view_profile(username):
         progress = {
             'habits': len(habits),
             'completions': sum(len(habit.completed_dates_list) for habit in habits),
-            'completed_today': sum(habit.completed_today for habit in habits),
+            'completed_today': sum(habit.completed_on(today) for habit in habits),
         }
         # US-35: per-habit progress so friends can motivate each other.
         habit_progress = [{
@@ -213,7 +273,7 @@ def view_profile(username):
             'frequency': habit.frequency,
             'period': habit.frequency_period,
             'streak': habit.current_streak(today),
-            'completed_today': habit.completed_today,
+            'completed_today': habit.completed_on(today),
         } for habit in habits]
     is_friend = (viewer is not None and viewer.id != profile_user.id
                  and profile_user.is_friends_with(viewer))
@@ -229,13 +289,16 @@ def habit_tracker():
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
         description = request.form.get('description', '').strip()
-
-        if name:
-            habit = Habit(name=name, description=description or None,
-                          user=logged_in_user(),
-                          category=selected_category(), frequency=selected_frequency())
-            db.session.add(habit)
-            db.session.commit()
+        if not name:
+            flash('Enter a name for your habit.')
+            return redirect(url_for('habit_tracker'))
+        if len(name) > 100:
+            abort(400, description='Habit name must contain 1 to 100 characters.')
+        frequency = selected_frequency()
+        habit = Habit(name=name, description=description or None, user=logged_in_user(),
+                      category=selected_category(), frequency=frequency)
+        db.session.add(habit)
+        db.session.commit()
 
         return redirect(url_for('habit_tracker'))
 
@@ -245,51 +308,54 @@ def habit_tracker():
     if dashboard_view not in ('all', 'today'):
         abort(400, description='View must be all or today.')
     today = date.today()
+    due_habits = [habit for habit in habits if habit.is_scheduled_on(today)]
     if dashboard_view == 'today':
-        weekday = WEEKDAYS[today.weekday()]
-        habits = [habit for habit in habits
-                  if not habit.scheduled_days_list or weekday in habit.scheduled_days_list]
+        habits = due_habits
+    categories = owned_categories().order_by(Category.name).all()
+    saved_category_names = {category.name.lower() for category in categories}
+    category_value = category_filter if isinstance(category_filter, str) else (
+        str(category_filter.id) if category_filter else None
+    )
     return render_template('apps/habit_tracker/index.html', page_id='habit-tracker', habits=habits,
                            dashboard_view=dashboard_view, today=today,
-                           category_filter=category_filter,
-                           categories=Category.query.order_by(Category.name).all(),
+                           category_value=category_value, categories=categories,
+                           default_categories=[name for name in DEFAULT_CATEGORY_NAMES
+                                               if name.lower() not in saved_category_names],
+                           progress=daily_progress(due_habits, today),
                            frequencies=HABIT_FREQUENCIES,
-                           due_today_ids={habit.id for habit in habits
-                                          if not habit.scheduled_days_list
-                                          or WEEKDAYS[date.today().weekday()]
-                                          in habit.scheduled_days_list})
+                           due_today_ids={habit.id for habit in due_habits})
+
+
+def habit_dashboard_redirect():
+    return redirect(url_for(
+        'habit_tracker',
+        view='today' if request.form.get('view') == 'today' else None,
+        category=request.form.get('dashboard_category') or None,
+    ))
 
 
 @app.route('/habit-tracker/<int:habit_id>/complete', methods=['POST'])
 def complete_habit(habit_id):
     """Record a due habit's completion for today and return to the dashboard."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     today = date.today()
-    if habit.scheduled_days_list and WEEKDAYS[today.weekday()] not in habit.scheduled_days_list:
+    if not habit.is_scheduled_on(today):
         abort(400, description='This habit is not scheduled for today.')
     habit.mark_complete(today)
-    if request.form.get('view') == 'today':
-        return redirect(url_for('habit_tracker', view='today'))
-    return redirect(url_for('habit_tracker'))
+    return habit_dashboard_redirect()
 
 
 @app.route('/habit-tracker/<int:habit_id>/completions/remove', methods=['POST'])
 def remove_completion(habit_id):
     """US-25: remove a completion that was entered by mistake."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     try:
         completed_on = date.fromisoformat(request.form.get('completed_on', '').strip())
     except ValueError:
         abort(400, description='Completion date must use the YYYY-MM-DD format.')
     if not habit.remove_completion(completed_on):
         abort(400, description='That date is not marked complete.')
-    if request.form.get('view') == 'today':
-        return redirect(url_for('habit_tracker', view='today'))
-    return redirect(url_for('habit_tracker'))
+    return habit_dashboard_redirect()
 
 
 @app.route('/habit-tracker/habits')
@@ -309,6 +375,30 @@ def list_current_habits():
 UNCATEGORIZED = 'none'
 
 
+def owned_habits():
+    return Habit.query.filter_by(user_id=logged_in_user().id)
+
+
+def owned_habit_or_404(habit_id):
+    if habit_id > 2**63 - 1:
+        abort(404)
+    return owned_habits().filter_by(id=habit_id).first_or_404()
+
+
+def owned_categories():
+    return Category.query.filter_by(user_id=logged_in_user().id)
+
+
+def owned_category_by_id(value):
+    try:
+        category_id = int(value)
+    except ValueError:
+        return None
+    if 1 <= category_id <= 2**63 - 1:
+        return owned_categories().filter_by(id=category_id).first()
+    return None
+
+
 def selected_category_filter():
     """US-18: the category chosen with ``?category=``.
 
@@ -321,9 +411,9 @@ def selected_category_filter():
     if value.lower() == UNCATEGORIZED:
         return UNCATEGORIZED
     if value.isdigit():
-        category = db.session.get(Category, int(value))
+        category = owned_category_by_id(value)
     else:
-        category = Category.query.filter_by(name=value).first()
+        category = owned_categories().filter_by(name=value).first()
     if category is None:
         abort(400, description='Choose an existing category to filter by.')
     return category
@@ -331,7 +421,7 @@ def selected_category_filter():
 
 def habits_in_category(category_filter):
     """US-18: a habit query limited to the chosen category (all habits when None)."""
-    query = Habit.query
+    query = owned_habits()
     if category_filter == UNCATEGORIZED:
         return query.filter(Habit.category_id.is_(None))
     if category_filter is not None:
@@ -348,9 +438,7 @@ def describe_category_filter(category_filter):
 @app.route('/habit-tracker/habits/<int:habit_id>')
 def view_habit(habit_id):
     """US-11: the full details of one current habit."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     return jsonify(habit.to_dict())
 
 
@@ -370,13 +458,14 @@ def view_completion_history(habit_id):
 
     Optional ``start`` and ``end`` query parameters (YYYY-MM-DD) limit the range.
     """
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     start, end = history_date_arg('start'), history_date_arg('end')
     if start and end and start > end:
         abort(400, description='start must be on or before end.')
     completions = habit.completion_history(start, end)
+    if request.args.get('format') == 'html':
+        return render_template('apps/habit_tracker/history.html', habit=habit,
+                               completions=completions, start=start, end=end)
     return jsonify(
         habit_id=habit.id,
         name=habit.name,
@@ -384,6 +473,18 @@ def view_completion_history(habit_id):
         current_streak=habit.current_streak(),
         completions=[day.isoformat() for day in completions],
     )
+
+
+@app.get('/habit-tracker/badges')
+def view_badges():
+    """US-39: show completion milestones for the signed-in account."""
+    today = date.today()
+    histories = [
+        *owned_habits().all(),
+        *HabitShare.query.filter_by(user_id=logged_in_user().id).all(),
+    ]
+    total = sum(len({day for day in item.completed_dates_list if day <= today}) for item in histories)
+    return render_template('apps/habit_tracker/badges.html', total=total, goals=BADGE_GOALS)
 
 
 @app.route('/habit-tracker/weekly-summary')
@@ -401,7 +502,7 @@ def view_weekly_summary():
     through = min(week_end, today)
     rows = []
     totals = {'scheduled': 0, 'completed': 0}
-    for habit in Habit.query.order_by(Habit.created_at.desc()).all():
+    for habit in owned_habits().order_by(Habit.created_at.desc()).all():
         progress = habit.progress_between(week_start, through)
         percentage = round(progress['completed'] * 100 / progress['scheduled']) \
             if progress['scheduled'] else 0
@@ -428,9 +529,7 @@ def view_weekly_summary():
 @app.route('/habit-tracker/habits/<int:habit_id>/calendar')
 def view_habit_calendar(habit_id):
     """US-17: show the last 30 days of one habit as a visual calendar."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     calendar_days = habit.calendar_days(date.today())
     return render_template(
         'apps/habit_tracker/calendar.html',
@@ -453,10 +552,15 @@ def selected_category():
     category_id = request.form.get('category_id', '').strip()
     if not category_id:
         return None
-    try:
-        category = db.session.get(Category, int(category_id))
-    except ValueError:
-        abort(400, description='Select an existing category.')
+    if category_id.startswith('default:'):
+        name = category_id.removeprefix('default:')
+        if name not in DEFAULT_CATEGORY_NAMES:
+            abort(400, description='Select an existing category.')
+        db.session.execute(sqlite_insert(Category).values(
+            name=name, user_id=logged_in_user().id,
+        ).on_conflict_do_nothing(index_elements=['user_id', 'name']))
+        return owned_categories().filter_by(name=name).one()
+    category = owned_category_by_id(category_id)
     if category is None:
         abort(400, description='Select an existing category.')
     return category
@@ -467,7 +571,7 @@ def create_category():
     name = request.form.get('name', '').strip()
     if not name or len(name) > 100:
         abort(400, description='Category name must contain 1 to 100 characters.')
-    db.session.add(Category(name=name))
+    db.session.add(Category(name=name, user_id=logged_in_user().id))
     try:
         db.session.commit()
     except IntegrityError:
@@ -479,9 +583,7 @@ def create_category():
 @app.route('/habit-tracker/<int:habit_id>/edit', methods=['POST'])
 def edit_habit(habit_id):
     """Update an existing habit's name, description, and frequency."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
 
     name = request.form.get('name', '').strip()
     if not name or len(name) > 100:
@@ -499,9 +601,7 @@ def edit_habit(habit_id):
 @app.route('/habit-tracker/<int:habit_id>/delete', methods=['GET', 'POST'])
 def delete_habit(habit_id):
     """Confirm before permanently removing a habit, its history, and reminders."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     if request.method == 'POST':
         if request.form.get('confirm') != 'delete':
             abort(400, description='Confirm deletion before removing this habit.')
@@ -514,9 +614,7 @@ def delete_habit(habit_id):
 
 @app.route('/habit-tracker/<int:habit_id>/category', methods=['POST'])
 def update_habit_category(habit_id):
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     habit.category = selected_category()
     db.session.commit()
     return redirect(url_for('habit_tracker'))
@@ -525,14 +623,12 @@ def update_habit_category(habit_id):
 @app.route('/habit-tracker/<int:habit_id>/reminder', methods=['POST'])
 def update_habit_reminder(habit_id):
     """Attach, update, or remove an optional reminder from an existing habit."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
 
     reminder_time = request.form.get('reminder_time', '').strip()
     if reminder_time:
         try:
-            datetime.strptime(reminder_time, '%H:%M')
+            reminder_time = datetime.strptime(reminder_time, '%H:%M').strftime('%H:%M')
         except ValueError:
             abort(400, description='Reminder time must use the HH:MM format.')
 
@@ -547,9 +643,7 @@ def update_habit_reminder(habit_id):
 @app.route('/habit-tracker/<int:habit_id>/reminder/off', methods=['POST'])
 def turn_off_reminder(habit_id):
     """US-23: turn a habit's reminder off without losing its time."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     habit.turn_off_reminder()
     db.session.commit()
     return redirect(url_for('habit_tracker'))
@@ -558,9 +652,7 @@ def turn_off_reminder(habit_id):
 @app.route('/habit-tracker/<int:habit_id>/reminder/on', methods=['POST'])
 def turn_on_reminder(habit_id):
     """US-23: turn a previously turned-off reminder back on."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     if not habit.turn_on_reminder():
         abort(400, description='This habit has no reminder to turn back on.')
     db.session.commit()
@@ -570,9 +662,7 @@ def turn_on_reminder(habit_id):
 @app.route('/habit-tracker/<int:habit_id>/schedule', methods=['POST'])
 def update_habit_schedule(habit_id):
     """Set which days of the week an existing habit is scheduled for."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
 
     selected_days = request.form.getlist('days')
     if not selected_days or any(day not in WEEKDAYS for day in selected_days):
@@ -585,9 +675,7 @@ def update_habit_schedule(habit_id):
 @app.route('/habit-tracker/<int:habit_id>/check-in', methods=['POST'])
 def log_check_in(habit_id):
     """Record a completion for today or back-fill one for a missed past date."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
 
     try:
         completed_on = date.fromisoformat(request.form.get('completed_on', '').strip())
@@ -599,15 +687,13 @@ def log_check_in(habit_id):
         abort(400, description='Check-ins can only be logged for scheduled days.')
 
     habit.mark_complete(completed_on)
-    return redirect(url_for('habit_tracker'))
+    return habit_dashboard_redirect()
 
 
 @app.route('/habit-tracker/<int:habit_id>/grace-day', methods=['POST'])
 def update_habit_grace_day(habit_id):
     """Turn the weekly grace day on or off for an existing habit."""
-    habit = db.session.get(Habit, habit_id)
-    if habit is None:
-        abort(404)
+    habit = owned_habit_or_404(habit_id)
     habit.grace_day_enabled = request.form.get('enabled') == 'on'
     db.session.commit()
     return redirect(url_for('habit_tracker'))
@@ -615,8 +701,7 @@ def update_habit_grace_day(habit_id):
 
 def require_logged_in_user():
     """The user stored in the session by /login, or a 401 if nobody is logged in."""
-    user_id = session.get('user_id')
-    user = db.session.get(User, user_id) if user_id is not None else None
+    user = logged_in_user()
     if user is None:
         abort(401, description='Log in to manage friend requests.')
     return user
@@ -639,6 +724,7 @@ def send_friend_request(receiver_id):
         select(literal(sender.id), literal(receiver.id)).where(~existing.exists()),
     ))
     if not result.rowcount:
+        db.session.rollback()
         abort(409, description='A friend request already exists between these users.')
     db.session.commit()
     flash(f'Friend request sent to {receiver.username}.')
@@ -766,7 +852,7 @@ def shared_habit_for(user, habit_id):
 
 def progress_days_arg():
     value = request.args.get('days', '7').strip()
-    if not value.isdigit() or not 1 <= int(value) <= SHARED_PROGRESS_MAX_DAYS:
+    if not value.isdecimal() or len(value) > 2 or not 1 <= int(value) <= SHARED_PROGRESS_MAX_DAYS:
         abort(400, description=f'days must be a whole number from 1 to {SHARED_PROGRESS_MAX_DAYS}.')
     return int(value)
 
@@ -830,25 +916,85 @@ def view_shared_habit_progress(habit_id):
     return jsonify(shared_habit_progress(habit, date.today(), progress_days_arg()))
 
 
+@app.get('/shared-habits/<int:habit_id>')
+def view_shared_habit_page(habit_id):
+    user = logged_in_user()
+    if user is None:
+        return redirect(url_for('login'))
+    habit, share = shared_habit_for(user, habit_id)
+    today = date.today()
+    days = progress_days_arg()
+    return render_template(
+        'apps/habit_tracker/shared_progress.html', habit=habit,
+        progress=shared_habit_progress(habit, today, days),
+        completed_today=today in set((share or habit).completed_dates_list),
+        due_today=habit.is_scheduled_on(today),
+    )
+
+
 @app.route('/shared-habits/<int:habit_id>/complete', methods=['POST'])
 def complete_shared_habit(habit_id):
     """US-37: record today's completion for whoever is logged in, owner or friend,
     and return the updated shared progress."""
     user = require_logged_in_user()
     habit, share = shared_habit_for(user, habit_id)
+    days = progress_days_arg() if request.form.get('from_progress') == '1' else None
     today = date.today()
     if not habit.is_scheduled_on(today):
         abort(400, description='This habit is not scheduled for today.')
     (share or habit).mark_complete(today)
+    if days is not None:
+        return redirect(url_for('view_shared_habit_page', habit_id=habit_id, days=days))
     return jsonify(shared_habit_progress(habit, today))
 
+
+def migrate_category_ownership(connection):
+    columns = inspect(connection).get_columns('category')
+    if 'user_id' in {column['name'] for column in columns}:
+        return
+    # Rebuild the table to replace global uniqueness with per-account uniqueness.
+    connection.exec_driver_sql("""
+        CREATE TABLE category_with_owner (
+            id INTEGER PRIMARY KEY,
+            name VARCHAR(100) COLLATE NOCASE NOT NULL,
+            user_id INTEGER REFERENCES user(id),
+            UNIQUE (user_id, name)
+        )
+    """)
+    connection.exec_driver_sql("""
+        INSERT INTO category_with_owner (id, name)
+        SELECT id, name FROM category
+    """)
+    connection.exec_driver_sql("""
+        INSERT INTO category_with_owner (name, user_id)
+        SELECT DISTINCT category.name, habit.user_id
+        FROM category JOIN habit ON habit.category_id = category.id
+        WHERE habit.user_id IS NOT NULL
+    """)
+    connection.exec_driver_sql("""
+        UPDATE habit
+        SET category_id = (
+            SELECT owned.id
+            FROM category AS legacy JOIN category_with_owner AS owned
+                ON owned.name = legacy.name AND owned.user_id = habit.user_id
+            WHERE legacy.id = habit.category_id
+        )
+        WHERE user_id IS NOT NULL AND category_id IS NOT NULL
+    """)
+    connection.exec_driver_sql('DROP TABLE category')
+    connection.exec_driver_sql('ALTER TABLE category_with_owner RENAME TO category')
+
+
 def init_db():
-    with app.app_context():
-        db.create_all()
-        # create_all does not add columns to existing SQLite tables.
-        habit_columns = {column['name'] for column in inspect(db.engine).get_columns('habit')}
-        user_columns = {column['name'] for column in inspect(db.engine).get_columns('user')}
-        with db.engine.begin() as connection:
+    with app.app_context(), db.engine.connect() as connection:
+        foreign_keys_enabled = connection.exec_driver_sql('PRAGMA foreign_keys').scalar()
+        if foreign_keys_enabled:
+            connection.exec_driver_sql('PRAGMA foreign_keys = OFF')
+        try:
+            connection.exec_driver_sql('BEGIN IMMEDIATE')
+            db.metadata.create_all(connection)
+            habit_columns = {column['name'] for column in inspect(connection).get_columns('habit')}
+            user_columns = {column['name'] for column in inspect(connection).get_columns('user')}
             if 'profile_visibility' not in user_columns:
                 connection.execute(text(
                     "ALTER TABLE user ADD COLUMN profile_visibility VARCHAR(10) "
@@ -880,6 +1026,14 @@ def init_db():
                 connection.execute(text(
                     'ALTER TABLE habit ADD COLUMN paused_reminder_time VARCHAR(5)'
                 ))
+            connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_habit_user_id ON habit (user_id)')
+            migrate_category_ownership(connection)
+            connection.commit()
+        finally:
+            connection.rollback()
+            if foreign_keys_enabled:
+                connection.exec_driver_sql('PRAGMA foreign_keys = ON')
+
 
 # Called at import time so the schema exists under `flask run` too, not just
 # `python app.py` — `flask run` imports this module without ever reaching
@@ -887,4 +1041,4 @@ def init_db():
 init_db()
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run()

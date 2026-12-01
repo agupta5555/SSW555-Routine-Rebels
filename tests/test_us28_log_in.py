@@ -7,7 +7,8 @@ saved habits and progress.
 
 import pytest
 
-from models import User
+from models import LoginSession, User
+from security import digest
 
 PASSWORD = 'correct-horse-9'
 
@@ -34,13 +35,31 @@ def test_us28_login_page_is_available(client):
 def test_us28_valid_credentials_log_in_and_show_the_dashboard(client):
     """AC: valid credentials log the user in and show their personal dashboard."""
     register(client)
+    client.post('/logout', follow_redirects=True)
 
     response = login(client, follow_redirects=True)
 
     assert response.status_code == 200
+    assert response.request.path == '/habit-tracker'
     assert b'Logged in as neil.' in response.data
     with client.session_transaction() as flask_session:
-        assert flask_session['user_id'] == User.query.filter_by(username='neil').one().id
+        login_session = LoginSession.query.filter_by(token_hash=digest(flask_session['login_token'])).one()
+        assert login_session.user_id == User.query.filter_by(username='neil').one().id
+
+
+def test_us28_signing_in_again_replaces_the_previous_session(client):
+    register(client)
+    with client.session_transaction() as flask_session:
+        previous_token = flask_session['login_token']
+        flask_session['temporary_preference'] = 'old session state'
+
+    response = login(client)
+
+    assert response.status_code == 302
+    with client.session_transaction() as flask_session:
+        assert flask_session['login_token'] != previous_token
+        assert 'temporary_preference' not in flask_session
+    assert LoginSession.query.filter_by(token_hash=digest(previous_token)).first() is None
 
 
 def test_us28_login_is_case_insensitive_on_username(client):
@@ -60,13 +79,14 @@ def test_us28_login_is_case_insensitive_on_username(client):
 ])
 def test_us28_invalid_credentials_are_rejected(client, username, password):
     register(client)
+    client.post('/logout', follow_redirects=True)
 
     response = login(client, username=username, password=password)
 
     assert response.status_code == 400
     assert b'Invalid username or password.' in response.data
     with client.session_transaction() as flask_session:
-        assert 'user_id' not in flask_session
+        assert 'login_token' not in flask_session
 
 
 def test_us28_failed_login_keeps_username_but_not_password(client):
@@ -80,6 +100,6 @@ def test_us28_failed_login_keeps_username_but_not_password(client):
 
 
 def test_us28_log_in_link_is_in_navigation(client):
-    page = client.get('/habit-tracker').data.decode()
+    page = client.get('/').data.decode()
 
     assert 'href="/login"' in page

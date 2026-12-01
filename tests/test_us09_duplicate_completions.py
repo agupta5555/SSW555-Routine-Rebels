@@ -9,30 +9,30 @@ from extensions import db
 from models import Habit
 
 
-def create_habit(name='Read', completed_dates=None):
-    habit = Habit(name=name, completed_dates=completed_dates)
+def create_habit(habit_owner, name='Read', completed_dates=None):
+    habit = Habit(user_id=habit_owner.id, name=name, completed_dates=completed_dates)
     db.session.add(habit)
     db.session.commit()
     return habit.id
 
 
-def test_repeated_completion_only_records_today_once(client):
+def test_repeated_completion_only_records_today_once(habit_owner, habit_client):
     yesterday = (date.today() - timedelta(days=1)).isoformat()
-    habit_id = create_habit(completed_dates=json.dumps([yesterday]))
+    habit_id = create_habit(habit_owner, completed_dates=json.dumps([yesterday]))
     path = f'/habit-tracker/{habit_id}/complete'
     for _ in range(3):
-        assert client.post(path).status_code == 302
+        assert habit_client.post(path).status_code == 302
     db.session.remove()
     assert json.loads(db.session.get(Habit, habit_id).completed_dates) == [
         yesterday, date.today().isoformat(),
     ]
-    page = client.get('/habit-tracker').data
+    page = habit_client.get('/habit-tracker').data
     assert b'Completed today' in page
     assert b'disabled' in page
 
 
-def test_each_habit_can_be_completed_on_multiple_days(app):
-    ids = [create_habit('Read'), create_habit('Walk', '[]')]
+def test_each_habit_can_be_completed_on_multiple_days(habit_owner, app):
+    ids = [create_habit(habit_owner, 'Read'), create_habit(habit_owner, 'Walk', '[]')]
     today = date.today()
     tomorrow = today + timedelta(days=1)
     for habit_id in ids:
@@ -43,19 +43,19 @@ def test_each_habit_can_be_completed_on_multiple_days(app):
         assert json.loads(habit.completed_dates) == [today.isoformat(), tomorrow.isoformat()]
 
 
-def test_missing_habit_returns_404(client):
-    assert client.post('/habit-tracker/9999/complete').status_code == 404
+def test_missing_habit_returns_404(habit_client):
+    assert habit_client.post('/habit-tracker/9999/complete').status_code == 404
     assert Habit.query.count() == 0
 
 
-def test_uncompleted_habit_shows_completion_button(client):
-    create_habit()
-    assert b'Mark complete' in client.get('/habit-tracker').data
+def test_uncompleted_habit_shows_completion_button(habit_owner, habit_client):
+    create_habit(habit_owner)
+    assert b'Mark complete' in habit_client.get('/habit-tracker').data
 
 
 @pytest.mark.parametrize("day_offset", [0, 1])
-def test_simultaneous_requests_preserve_unique_days(app, day_offset):
-    habit_id = create_habit()
+def test_simultaneous_requests_preserve_unique_days(habit_owner, app, day_offset):
+    habit_id = create_habit(habit_owner)
     barrier = Barrier(2)
 
     def complete(offset):

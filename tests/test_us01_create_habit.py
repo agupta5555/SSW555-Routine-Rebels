@@ -11,14 +11,14 @@ calling home every day.
 from models import Habit
 
 
-def test_us01_create_habit_saves_and_shows_on_dashboard(client):
+def test_us01_create_habit_saves_and_shows_on_dashboard(habit_client):
     """AC: A new habit is saved and appears on the habit tracker page."""
     # Arrange
     habit_data = {"name": "Drink water", "description": "8 glasses a day"}
 
     # Act
-    response = client.post("/habit-tracker", data=habit_data)
-    page = client.get("/habit-tracker")
+    response = habit_client.post("/habit-tracker", data=habit_data)
+    page = habit_client.get("/habit-tracker")
 
     # Assert
     assert response.status_code == 302
@@ -28,10 +28,10 @@ def test_us01_create_habit_saves_and_shows_on_dashboard(client):
     assert b"Drink water" in page.data
 
 
-def test_us01_habit_without_name_is_not_created(client):
+def test_us01_habit_without_name_is_not_created(habit_client):
     """AC: If I try to save without a name, the habit is not created."""
     # Act
-    response = client.post("/habit-tracker", data={"name": "   ", "description": "No name"})
+    response = habit_client.post("/habit-tracker", data={"name": "   ", "description": "No name"})
 
     # Assert
     assert response.status_code == 302

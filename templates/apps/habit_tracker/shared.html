@@ -7,6 +7,7 @@
         <h2 class="text-xl font-semibold mb-4">Create a shared habit</h2>
         {% if friends %}
         <form method="POST" class="grid gap-4">
+            {% include "auth/csrf_input.html" %}
             <label>Habit name
                 <input name="name" maxlength="100" required class="block w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-2">
             </label>
@@ -42,6 +43,8 @@
                 <h3 class="font-semibold">{{ habit.name }}</h3>
                 {% if habit.description %}<p>{{ habit.description }}</p>{% endif %}
                 <p class="text-sm text-[var(--color-muted-foreground)]">{{ habit.frequency|title }} · {{ habit.user.username }}{% for share in habit.shares %}, {{ share.user.username }}{% endfor %}</p>
+                <a class="inline-block mt-2 text-sm font-semibold underline"
+                    href="{{ url_for('view_shared_habit_page', habit_id=habit.id) }}">View progress and check in<span class="sr-only"> for {{ habit.name }}</span></a>
             </li>
             {% else %}
             <li>You have no shared habits yet.</li>

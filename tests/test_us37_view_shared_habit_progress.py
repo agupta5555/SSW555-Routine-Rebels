@@ -51,8 +51,7 @@ def setup(**fields):
 
 
 def log_in_as(client, user):
-    with client.session_transaction() as session:
-        session["user_id"] = user.id
+    client.login_as(user)
 
 
 def progress(client, habit_id, **params):
@@ -94,7 +93,8 @@ def test_us37_friend_completion_is_reflected_in_shared_progress(client):
 def test_us37_owner_completion_from_the_dashboard_also_counts(client):
     """The existing complete button and shared progress use the same history."""
     aryan, neil, habit, _ = setup()
-    client.post(f"/habit-tracker/{habit.id}/complete")
+    log_in_as(client, aryan)
+    assert client.post(f"/habit-tracker/{habit.id}/complete").status_code == 302
 
     log_in_as(client, neil)
     assert by_name(progress(client, habit.id).get_json())["aryan"]["completed_today"] is True

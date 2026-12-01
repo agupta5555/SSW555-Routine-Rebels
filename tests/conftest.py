@@ -6,11 +6,36 @@ This module provides shared fixtures used across all test files:
 - client: Flask test client for making HTTP requests
 """
 
+import re
+
 import pytest
+from flask import session
+from flask.testing import FlaskClient
 from sqlalchemy import create_engine
 
 from app import app as flask_app
 from extensions import db
+from models import User
+from security import start_authenticated_session
+
+
+class CSRFClient(FlaskClient):
+    def post(self, *args, **kwargs):
+        with self.session_transaction() as cookie:
+            token = cookie.get('csrf_token')
+        if token is None:
+            page = self.get('/login').get_data(as_text=True)
+            token = re.search(r'name="csrf_token" value="([^"]+)"', page)[1]
+        headers = kwargs.setdefault('headers', {})
+        headers.setdefault('X-CSRF-Token', token)
+        return super().post(*args, **kwargs)
+
+    def login_as(self, user):
+        with self.session_transaction() as cookie, self.application.test_request_context():
+            session.update(cookie)
+            start_authenticated_session(user)
+            cookie.clear()
+            cookie.update(session)
 
 
 @pytest.fixture
@@ -62,4 +87,18 @@ def client(app):
     Returns:
         Flask test client instance
     """
-    return app.test_client()
+    return CSRFClient(app, app.response_class)
+
+
+@pytest.fixture
+def habit_owner(app):
+    owner = User(username='habit-owner', password_hash='unused')
+    db.session.add(owner)
+    db.session.commit()
+    return owner
+
+
+@pytest.fixture
+def habit_client(client, habit_owner):
+    client.login_as(habit_owner)
+    return client

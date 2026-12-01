@@ -12,10 +12,10 @@ from extensions import db
 from models import Habit
 
 
-def test_us03_create_habit_with_frequency(client):
+def test_us03_create_habit_with_frequency(habit_client):
     """AC: The selected frequency is stored when a habit is created."""
     # Act
-    response = client.post(
+    response = habit_client.post(
         "/habit-tracker",
         data={
             "name": "Go to the gym",
@@ -32,15 +32,15 @@ def test_us03_create_habit_with_frequency(client):
     assert stored.frequency == "weekly"
 
 
-def test_us03_edit_habit_frequency(client):
+def test_us03_edit_habit_frequency(habit_owner, habit_client):
     """AC: The selected frequency is stored when an existing habit is edited."""
     # Arrange
-    habit = Habit(name="Read", frequency="daily")
+    habit = Habit(user_id=habit_owner.id, name="Read", frequency="daily")
     db.session.add(habit)
     db.session.commit()
 
     # Act
-    response = client.post(
+    response = habit_client.post(
         f"/habit-tracker/{habit.id}/edit",
         data={"name": "Read", "frequency": "monthly"},
         follow_redirects=True,
@@ -52,22 +52,22 @@ def test_us03_edit_habit_frequency(client):
     assert stored.frequency == "monthly"
 
 
-def test_us03_frequency_is_displayed_with_habit(client):
+def test_us03_frequency_is_displayed_with_habit(habit_owner, habit_client):
     """The saved frequency is shown to the user alongside the habit."""
-    habit = Habit(name="Meditate", frequency="weekly")
+    habit = Habit(user_id=habit_owner.id, name="Meditate", frequency="weekly")
     db.session.add(habit)
     db.session.commit()
 
-    response = client.get("/habit-tracker")
+    response = habit_client.get("/habit-tracker")
 
     assert response.status_code == 200
     assert b"Meditate" in response.data
     assert b"Weekly" in response.data
 
 
-def test_us03_defaults_to_daily_when_not_selected(client):
+def test_us03_defaults_to_daily_when_not_selected(habit_client):
     """A habit created without a frequency falls back to daily."""
-    client.post(
+    habit_client.post(
         "/habit-tracker",
         data={"name": "Drink water"},
         follow_redirects=True,
@@ -78,13 +78,13 @@ def test_us03_defaults_to_daily_when_not_selected(client):
     assert stored.frequency == "daily"
 
 
-def test_us03_rejects_invalid_frequency(client):
+def test_us03_rejects_invalid_frequency(habit_owner, habit_client):
     """Invalid frequencies are rejected and do not overwrite the saved value."""
-    habit = Habit(name="Study", frequency="daily")
+    habit = Habit(user_id=habit_owner.id, name="Study", frequency="daily")
     db.session.add(habit)
     db.session.commit()
 
-    response = client.post(
+    response = habit_client.post(
         f"/habit-tracker/{habit.id}/edit",
         data={"name": "Study", "frequency": "every-other-blue-moon"},
     )
@@ -93,9 +93,9 @@ def test_us03_rejects_invalid_frequency(client):
     assert db.session.get(Habit, habit.id).frequency == "daily"
 
 
-def test_us03_rejects_invalid_frequency_on_create(client):
+def test_us03_rejects_invalid_frequency_on_create(habit_client):
     """A habit is not created with an unsupported frequency."""
-    response = client.post(
+    response = habit_client.post(
         "/habit-tracker",
         data={"name": "Stretch", "frequency": "hourly"},
     )
@@ -104,12 +104,12 @@ def test_us03_rejects_invalid_frequency_on_create(client):
     assert Habit.query.count() == 0
 
 
-def test_us03_streak_and_progress_use_frequency_period(client):
+def test_us03_streak_and_progress_use_frequency_period(habit_owner, habit_client):
     """Streak and progress labels follow the habit's frequency."""
-    db.session.add(Habit(name="Call family", frequency="monthly"))
+    db.session.add(Habit(user_id=habit_owner.id, name="Call family", frequency="monthly"))
     db.session.commit()
 
-    response = client.get("/habit-tracker")
+    response = habit_client.get("/habit-tracker")
 
     assert b"0 month streak" in response.data
     assert b"0% this month" in response.data

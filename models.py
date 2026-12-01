@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 
 from sqlalchemy import select, update
@@ -24,8 +24,11 @@ def _parse_completion_dates(history):
 
 
 class Category(db.Model):
+    __table_args__ = (db.UniqueConstraint('user_id', 'name'),)
+
     id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100, collation='NOCASE'), nullable=False, unique=True)
+    name = db.Column(db.String(100, collation='NOCASE'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
 
 
 class User(db.Model):
@@ -71,6 +74,19 @@ class User(db.Model):
     def resolved_theme(self):
         """US-40: return a safe saved theme, falling back to light."""
         return self.theme if self.theme in THEMES else 'light'
+
+
+class LoginSession(db.Model):
+    token_hash = db.Column(db.String(64), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    created_at = db.Column(db.Integer, nullable=False)
+    last_seen_at = db.Column(db.Integer, nullable=False, index=True)
+
+
+class LoginAttempt(db.Model):
+    bucket = db.Column(db.String(64), primary_key=True)
+    count = db.Column(db.Integer, nullable=False)
+    expires_at = db.Column(db.Integer, nullable=False, index=True)
 
 
 #: US-32: the states a friend request can be in. Only pending requests can be answered.
@@ -191,9 +207,23 @@ HABIT_FREQUENCIES = {'daily': 'day', 'weekly': 'week', 'monthly': 'month'}
 DEFAULT_FREQUENCY = 'daily'
 
 
+def period_start(day, period):
+    if period == 'week':
+        return day - timedelta(days=day.weekday())
+    if period == 'month':
+        return day.replace(day=1)
+    return day
+
+
+def daily_progress(habits, today):
+    due = [habit for habit in habits if habit.is_scheduled_on(today)]
+    done = sum(habit.completed_on(today) for habit in due)
+    return {'done': done, 'total': len(due), 'percent': round(100 * done / len(due)) if due else 0}
+
+
 class Habit(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True, index=True)
     user = db.relationship('User', back_populates='habits')
     name = db.Column(db.String(100), nullable=False)
     description = db.Column(db.Text)
@@ -263,10 +293,28 @@ class Habit(db.Model):
         """The period a single completion covers, e.g. 'week' for a weekly habit."""
         return HABIT_FREQUENCIES.get(self.frequency or DEFAULT_FREQUENCY, 'day')
 
+    @property
+    def created_on(self):
+        if self.created_at is None:
+            return None
+        created = self.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        return created.astimezone().date()
 
     @property
     def completed_today(self):
-        return date.today().isoformat() in _parse_completion_dates(self.completed_dates)
+        return self.completed_on(date.today())
+
+    def completed_on(self, day):
+        return day.isoformat() in _parse_completion_dates(self.completed_dates)
+
+    def period_progress(self, today):
+        """A single eligible check-in fulfills the current frequency period."""
+        start = period_start(today, self.frequency_period)
+        return 100 if any(
+            start <= day <= today and self.is_scheduled_on(day) for day in self.completed_dates_list
+        ) else 0
 
     def mark_complete(self, day):
         """Record a day once, retrying if another request changes the history.
@@ -324,13 +372,28 @@ class Habit(db.Model):
     @property
     def completed_dates_list(self):
         """Completion dates as date objects (JSON or legacy comma-separated history)."""
-        return [date.fromisoformat(value)
-                for value in _parse_completion_dates(self.completed_dates)]
+        return valid_completion_dates(self.completed_dates)
 
-    def streak_status(self, today=None):
+    def streak_status(self, today=None, completed_dates=None):
         """Return the current streak and dates covered by weekly grace."""
+        today = today or date.today()
+        dates = self.completed_dates_list if completed_dates is None else completed_dates
+        period = self.frequency_period
+        if period != 'day':
+            done = {period_start(day, period) for day in dates
+                    if day <= today and self.is_scheduled_on(day)}
+            current = period_start(today, period)
+            if current not in done and current > date.min:
+                current = period_start(current - timedelta(days=1), period)
+            streak = 0
+            while current in done:
+                streak += 1
+                if current == date.min:
+                    break
+                current = period_start(current - timedelta(days=1), period)
+            return streak, []
         return calculate_streak_status(
-            self.completed_dates_list, today or date.today(),
+            dates, today,
             grace_day=self.grace_day_enabled, scheduled_days=self.scheduled_days_list)
 
     def current_streak(self, today=None):
@@ -360,7 +423,7 @@ class Habit(db.Model):
 
     def progress_between(self, start, end):
         """US-19: scheduled and completed occurrences in an inclusive range."""
-        created_on = self.created_at.date() if self.created_at else start
+        created_on = self.created_on or start
         first_day = max(start, created_on)
         if first_day > end:
             return {'scheduled': 0, 'completed': 0}
@@ -382,13 +445,14 @@ class Habit(db.Model):
         """
         as_of = as_of or date.today()
         completions = set(self.completed_dates_list)
+        created_on = self.created_on
         first_day = as_of - timedelta(days=number_of_days - 1)
         days = []
         for offset in range(number_of_days):
             day = first_day + timedelta(days=offset)
             if day in completions:
                 status = 'completed'
-            elif not self.is_scheduled_on(day):
+            elif (created_on and day < created_on) or not self.is_scheduled_on(day):
                 status = 'not-scheduled'
             elif day < as_of:
                 status = 'missed'
@@ -396,6 +460,17 @@ class Habit(db.Model):
                 status = 'scheduled'
             days.append({'date': day, 'status': status})
         return days
+
+
+def valid_completion_dates(history):
+    dates = []
+    for value in _parse_completion_dates(history):
+        try:
+            dates.append(date.fromisoformat(value))
+        except (TypeError, ValueError):
+            continue
+    return dates
+
 
 def calculate_streak_status(completed_dates, today, grace_day=False, scheduled_days=None):
     """Use one grace day per Mon-Sun week, considering only scheduled days.
@@ -448,8 +523,7 @@ class HabitShare(db.Model):
 
     @property
     def completed_dates_list(self):
-        return [date.fromisoformat(value)
-                for value in _parse_completion_dates(self.completed_dates)]
+        return valid_completion_dates(self.completed_dates)
 
     def mark_complete(self, day):
         """Record a day once for this friend, retrying if another request changes it."""
@@ -487,7 +561,7 @@ def shared_habit_progress(habit, today, days=7):
     """US-37: each participant's progress over the last ``days`` days, plus how often
     everyone completed the habit on the same day. Only scheduled days count."""
     start = today - timedelta(days=days - 1)
-    created_on = habit.created_at.date() if habit.created_at else start
+    created_on = habit.created_on or start
     first_day = max(start, created_on)
     scheduled = [first_day + timedelta(days=offset)
                  for offset in range((today - first_day).days + 1)
@@ -507,9 +581,7 @@ def shared_habit_progress(habit, today, days=7):
             "role": "owner" if user.id == habit.user_id else "friend",
             "completed": len(completed),
             "completion_rate": rate(len(completed)),
-            "current_streak": calculate_streak(
-                dates, today, grace_day=habit.grace_day_enabled,
-                scheduled_days=habit.scheduled_days_list),
+            "current_streak": habit.streak_status(today, completed_dates=dates)[0],
             "completed_today": today in done,
         })
     together = [day for day in scheduled if all(day in done for done in completed_sets)]

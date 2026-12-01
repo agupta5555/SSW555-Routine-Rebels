@@ -21,6 +21,11 @@ invalid credentials show a single generic error without revealing whether the
 username exists. Username matching is case-insensitive, matching account
 creation (US-27).
 
+Creating an account signs you in automatically. The habit tracker requires
+sign-in and shows your own habits and categories. Existing guest habits stay
+in the database without an owner. Categories used by existing account-owned
+habits are copied into the respective accounts during the database upgrade.
+
 Regression tests: `uv run pytest tests/test_us28_log_in.py`.
 
 ## Profile privacy (US-34)
@@ -36,8 +41,8 @@ Regression tests: `uv run pytest tests/test_us34_control_profile_privacy.py`.
 ## Log out (US-29)
 
 When signed in, choose **Log out** in the desktop or mobile navigation. The
-app clears the browser session and returns to the login screen. Logout uses a
-POST request so links, crawlers, and page prefetching cannot end a session.
+app revokes the current browser session and returns to the login screen.
+Sessions expire after 30 minutes of inactivity or 12 hours from sign-in.
 
 Regression tests: `uv run pytest tests/test_us29_log_out.py`.
 
@@ -101,8 +106,17 @@ Regression tests: `uv run pytest tests/test_delete_habit.py`.
 
 ```bash
 uv sync --extra dev
-uv run flask --app app run --debug
+uv run flask --app app run
 ```
+
+Local runs create a private signing key in `instance/session.key`. In an HTTPS
+deployment, set `SECRET_KEY` to a randomly generated secret of at least 32
+characters and use the same value across workers. Set `SESSION_COOKIE_SECURE=1`
+if TLS terminates at a reverse proxy and Flask receives an HTTP request.
+
+Login allows up to five attempts per username and source address and up to
+30 total attempts per address in a 15-minute window. In a proxied deployment,
+configure the server to pass the client address from trusted proxies only.
 
 Run the same checks used by CI:
 

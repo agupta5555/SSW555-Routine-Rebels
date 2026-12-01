@@ -16,8 +16,7 @@ def test_shared_habit_appears_for_both_friends(app, client):
 
     path = '/shared-habits/manage'
     assert client.post(path).location == '/login'
-    with client.session_transaction() as session:
-        session['user_id'] = owner.id
+    client.login_as(owner)
     assert b'Create a shared habit' in client.get(path).data
     assert client.post(path, data={'name': 'Walk', 'friend_id': outsider.id}).status_code == 403
     assert client.post(path, data={'name': ' ', 'friend_id': friend.id}).status_code == 400
@@ -31,12 +30,10 @@ def test_shared_habit_appears_for_both_friends(app, client):
     assert HabitShare.query.one().user_id == friend.id
     assert client.get('/shared-habits').json['habits'][0]['habit_id'] == habit.id
 
-    with client.session_transaction() as session:
-        session['user_id'] = friend.id
+    client.login_as(friend)
     assert b'Walk after lunch' in client.get(path).data
     assert client.get('/shared-habits').json['habits'][0]['habit_id'] == habit.id
 
-    with client.session_transaction() as session:
-        session['user_id'] = outsider.id
+    client.login_as(outsider)
     assert b'Walk after lunch' not in client.get(path).data
     assert client.get('/shared-habits').json['count'] == 0

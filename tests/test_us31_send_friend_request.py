@@ -10,8 +10,7 @@ def test_search_send_and_receive_friend_request(app, client):
 
     endpoint = f'/friends/requests/send/{receiver.id}'
     assert client.post(endpoint).status_code == 401
-    with client.session_transaction() as session:
-        session['user_id'] = sender.id
+    client.login_as(sender)
     assert b'Send friend request' in client.get('/users/search?q=bob').data
     assert client.post(f'/friends/requests/send/{sender.id}').status_code == 400
     assert client.post('/friends/requests/send/999').status_code == 404
@@ -20,8 +19,7 @@ def test_search_send_and_receive_friend_request(app, client):
     assert client.post(endpoint).status_code == 409
     assert client.get('/friends/requests').json['count'] == 0
 
-    with client.session_transaction() as session:
-        session['user_id'] = receiver.id
+    client.login_as(receiver)
     assert client.post(f'/friends/requests/send/{sender.id}').status_code == 409
     requests = client.get('/friends/requests').json['requests']
     assert [(row['from'], row['status']) for row in requests] == [('alice', 'pending')]

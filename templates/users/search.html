@@ -6,7 +6,7 @@
 <div class="max-w-3xl mx-auto">
     <div class="rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6 shadow-sm">
         <h2 class="font-display text-2xl font-semibold text-[var(--color-foreground)] mb-1">Find people</h2>
-        <p class="text-sm text-[var(--color-muted-foreground)] mb-5">Search by username. Private profiles only appear when you type their exact username.</p>
+        <p class="text-sm text-[var(--color-muted-foreground)] mb-5">Search by username. Profiles that limit visibility require an exact username.</p>
 
         <a class="underline inline-block mb-4" href="{{ url_for('friend_request_inbox') }}">Incoming friend requests</a>
         <form method="GET" action="{{ url_for('search_for_users') }}" role="search" class="flex flex-wrap gap-2">
@@ -34,13 +34,16 @@
                         <span class="text-xs font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] px-2 py-0.5 rounded-full">Friend</span>
                         {% elif request_statuses.get(result.id) == 'pending' %}
                         <span class="text-sm">Request pending</span>
+                        {% elif request_statuses.get(result.id) == 'declined' %}
+                        <span class="text-sm">Request declined</span>
                         {% elif result.id not in request_statuses %}
                         <form method="POST" action="{{ url_for('send_friend_request', receiver_id=result.id) }}">
+                            {% include "auth/csrf_input.html" %}
                             <button class="underline font-semibold" type="submit">Send friend request</button>
                         </form>
                         {% endif %}
                         {% if result.profile_visibility != 'public' %}
-                        <span class="text-xs font-medium text-[var(--color-muted-foreground)] bg-[var(--color-muted)] px-2 py-0.5 rounded-full">Private</span>
+                        <span class="text-xs font-medium text-[var(--color-muted-foreground)] bg-[var(--color-muted)] px-2 py-0.5 rounded-full">{{ 'Friends only' if result.profile_visibility == 'friends' else 'Private' }}</span>
                         {% endif %}
                     </span>
                 </li>
@@ -52,5 +55,15 @@
         </section>
         {% endif %}
     </div>
+    <section aria-labelledby="friends-heading" class="mt-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-card)] p-6">
+        <h3 id="friends-heading" class="mb-3 text-lg font-semibold">Your friends</h3>
+        <ul class="space-y-2">
+            {% for friend in friends %}
+            <li><a class="underline" href="{{ url_for('view_profile', username=friend.username) }}">{{ friend.username }}</a></li>
+            {% else %}
+            <li>No friends yet.</li>
+            {% endfor %}
+        </ul>
+    </section>
 </div>
 {% endblock %}
